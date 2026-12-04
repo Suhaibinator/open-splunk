@@ -114,13 +114,24 @@ type parser struct {
 func (p *parser) parseQuery() (*Query, error) {
 	start := p.current().sourceRange.Start
 	query := &Query{}
+	startsWithPipe := p.current().kind == tokenPipe
 
 	if p.current().kind != tokenPipe && p.current().kind != tokenEOF {
-		expression, err := p.parseSearchExpression()
+		explicitSearch := false
+		if p.isKeyword("search") {
+			p.advance()
+			explicitSearch = p.canStartSearchOperand()
+			p.index--
+		}
+		expression, modifiers, err := p.parseSourceSearch()
 		if err != nil {
 			return nil, err
 		}
+		if explicitSearch && (modifiers.Earliest != "" || containsTimeWindow(expression)) {
+			expression = discardLeadingSearchTerm(expression, start)
+		}
 		query.Search = expression
+		query.TimeModifiers = modifiers
 	}
 	query.parsedEvalPredicatePrefixes = append(
 		query.parsedEvalPredicatePrefixes,
@@ -143,7 +154,22 @@ func (p *parser) parseQuery() (*Query, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := command.(*JoinCommand); ok {
+		switch c := command.(type) {
+		case *SearchCommand:
+			if stage == 1 && startsWithPipe {
+				expression, modifiers, err := extractSourceTimeModifiers(c.Expression)
+				if err != nil {
+					return nil, err
+				}
+				if modifiers.Earliest != "" || containsTimeWindow(expression) {
+					query.Search = expression
+					query.TimeModifiers = modifiers
+					continue
+				}
+			} else if _, err := extractTimeModifiers(c.Expression, nil); err != nil {
+				return nil, err
+			}
+		case *JoinCommand:
 			commandCount += 2 // The right-hand search and its explicit projection.
 			if commandCount > maxPipelineCommands {
 				return nil, &Diagnostic{Code: "SPL_QUERY_TOO_COMPLEX", Message: "join subsearch exceeds the pipeline command limit", Range: command.SourceRange()}
@@ -158,7 +184,7 @@ func (p *parser) parseQuery() (*Query, error) {
 	if p.current().kind != tokenEOF {
 		return nil, p.errorAtCurrent("SPL_UNEXPECTED_TOKEN", fmt.Sprintf("unexpected token %q", p.current().text))
 	}
-	if query.Search == nil && len(query.Commands) == 0 {
+	if query.Search == nil && query.TimeModifiers.Earliest == "" && len(query.Commands) == 0 {
 		return nil, p.errorAtCurrent("SPL_EMPTY_QUERY", "search query is empty")
 	}
 	query.Range = Range{Start: start, End: p.current().sourceRange.End}
@@ -800,6 +826,10 @@ func (p *parser) parseSearchPrimary() (Expr, error) {
 	if tok.kind != tokenWord && tok.kind != tokenString && tok.kind != tokenConcat {
 		return nil, p.errorAtCurrent("SPL_EXPECTED_EXPRESSION", "expected a search term or field comparison")
 	}
+	if tok.kind == tokenWord && (strings.EqualFold(tok.text, "earliest") || strings.EqualFold(tok.text, "latest")) &&
+		(p.nextIsComparisonOperator() || p.nextIs(tokenEqualEqual)) {
+		return p.parseTimeModifier(tok)
+	}
 	if tok.kind == tokenWord && isUnsupportedSearchTimeModifier(tok.text) {
 		if p.nextIsComparisonOperator() {
 			return nil, &Diagnostic{
@@ -869,7 +899,7 @@ func (p *parser) unsupportedSearchDirective() error {
 
 func isUnsupportedSearchTimeModifier(value string) bool {
 	switch strings.ToLower(value) {
-	case "earliest", "latest", "starttime", "endtime", "timeformat", "_index_earliest", "_index_latest":
+	case "starttime", "endtime", "timeformat", "_index_earliest", "_index_latest":
 		return true
 	default:
 		return false

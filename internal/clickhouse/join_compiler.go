@@ -6,34 +6,58 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Suhaibinator/open-splunk/internal/eventfields"
 	"github.com/Suhaibinator/open-splunk/internal/plan"
 	"github.com/Suhaibinator/open-splunk/internal/spl"
 )
 
-// Both branches consume the same post-knowledge relation. Its definition owns
-// the single set of sealed tenant, index, time, and visibility arguments.
+// Both branches share the tenant, indexes, snapshot, and generated knowledge
+// relation. Distinct time windows are enforced before each authored branch.
 const joinSourceName = `"__os_join_events"`
 
-func prepareJoinSource(operators []plan.Operator, relation compiledRelation, state compileState, args []any) (compiledRelation, compileState, []any, error) {
+func findJoin(operators []plan.Operator) (*plan.Join, error) {
 	var join *plan.Join
 	for _, op := range operators {
 		if candidate, ok := op.(*plan.Join); ok && candidate != nil {
 			if join != nil {
-				return compiledRelation{}, compileState{}, nil, &plan.Diagnostic{Code: "SPL_QUERY_TOO_COMPLEX", Message: "only one join subsearch per search is supported", Range: candidate.Range}
+				return nil, &plan.Diagnostic{Code: "SPL_QUERY_TOO_COMPLEX", Message: "only one join subsearch per search is supported", Range: candidate.Range}
 			}
 			join = candidate
 		}
 	}
+	return join, nil
+}
+
+func distinctJoinTime(scan *plan.Scan, join *plan.Join) bool {
+	return join != nil && (!join.Earliest.IsZero() || !join.Latest.IsZero()) &&
+		(!scan.Earliest.Equal(join.Earliest) || !scan.Latest.Equal(join.Latest))
+}
+
+func compileEventTimeWindow(column string, earliest, latest time.Time) (string, []any) {
+	column = quoteIdentifier(column)
+	predicate := column + " >= parseDateTime64BestEffort(?, 9, 'UTC') AND " +
+		column + " < parseDateTime64BestEffort(?, 9, 'UTC')"
+	return predicate, []any{formatDateTime64Nanoseconds(earliest), formatDateTime64Nanoseconds(latest)}
+}
+
+func prepareJoinSource(scan *plan.Scan, join *plan.Join, relation compiledRelation, state compileState, args []any) (compiledRelation, compileState, []any) {
 	if join == nil {
-		return relation, state, args, nil
+		return relation, state, args
 	}
 	state = cloneCompileState(state)
 	state.chronologicalBarriers = append(state.chronologicalBarriers, compiledChronologicalBarrier{
 		name: joinSourceName, sql: relation.sql, args: args, fanout: 2, depth: relation.depth, ownerRange: join.Range,
 	})
-	return relation.selectFrom("SELECT * FROM "+joinSourceName, join.Range), state, nil, nil
+	sql := "SELECT * FROM " + joinSourceName
+	var leftArgs []any
+	if distinctJoinTime(scan, join) {
+		predicate, binds := compileEventTimeWindow(internalSortTimeColumn, scan.Earliest, scan.Latest)
+		sql += " WHERE " + predicate
+		leftArgs = binds
+	}
+	return relation.selectFrom(sql, join.Range), state, leftArgs
 }
 
 func joinKeyColumns(keys []plan.FieldRef, state compileState) ([]string, []string, []any, error) {
@@ -60,16 +84,27 @@ func joinFieldSource(ref plan.FieldRef, state compileState) (compiledKnowledgeFi
 	return compileKnowledgeFieldSourceFromField(field, known)
 }
 
-func compileJoin(relation compiledRelation, state compileState, source compiledDeferredKnowledgeRelation, args []any, op *plan.Join) (compiledRelation, compileState, []any, error) {
+func compileJoin(relation compiledRelation, state compileState, source compiledDeferredKnowledgeRelation, args []any, scan *plan.Scan, op *plan.Join) (compiledRelation, compileState, []any, error) {
 	if len(op.Keys) == 0 || len(op.Keys)+len(op.Outputs) > spl.MaximumExplicitProjectionFields {
 		return compiledRelation{}, compileState{}, nil, errors.New("compile ClickHouse join: invalid projection")
 	}
-	if err := validateCompiledPredicateComplexity(op.Filter); err != nil {
-		return compiledRelation{}, compileState{}, nil, err
+	var predicates []string
+	var filterArgs []any
+	if distinctJoinTime(scan, op) {
+		predicate, binds := compileEventTimeWindow(internalSortTimeColumn, op.Earliest, op.Latest)
+		predicates = append(predicates, predicate)
+		filterArgs = append(filterArgs, binds...)
 	}
-	predicate, filterArgs, err := compileFilterExpression(op.Filter, source.state)
-	if err != nil {
-		return compiledRelation{}, compileState{}, nil, err
+	if op.Filter != nil {
+		if err := validateCompiledPredicateComplexity(op.Filter); err != nil {
+			return compiledRelation{}, compileState{}, nil, err
+		}
+		predicate, binds, err := compileFilterExpression(op.Filter, source.state)
+		if err != nil {
+			return compiledRelation{}, compileState{}, nil, err
+		}
+		predicates = append(predicates, predicate)
+		filterArgs = append(filterArgs, binds...)
 	}
 	right, keys, rightArgs, err := joinKeyColumns(op.Keys, source.state)
 	if err != nil {
@@ -129,7 +164,11 @@ func compileJoin(relation compiledRelation, state compileState, source compiledD
 	}
 	// Apply the subsearch row ceiling before selecting the first row per key.
 	// Its original event order includes stable tie breakers for equal timestamps.
-	bounded := "SELECT * FROM " + joinSourceName + " WHERE " + predicate + " ORDER BY " + order + " LIMIT 50000"
+	bounded := "SELECT * FROM " + joinSourceName
+	if len(predicates) != 0 {
+		bounded += " WHERE " + strings.Join(predicates, " AND ")
+	}
+	bounded += " ORDER BY " + order + " LIMIT 50000"
 	rightSQL := "SELECT " + strings.Join(right, ", ") + " FROM (" + bounded + ") ORDER BY " + order + " LIMIT 1 BY " + strings.Join(keys, ", ")
 	leftSQL := "SELECT *, " + strings.Join(left, ", ") + " FROM (" + relation.sql + ")"
 	kind := "INNER"

@@ -19,32 +19,26 @@ func normalizedLookupResolver(resolver LookupResolver) LookupResolver {
 	return resolver
 }
 
-// rejectUnavailableAuthoredLookupAdmission performs only the narrow parse
-// needed to prevent a lookup-bearing request from entering the legacy async
-// path without app/resolver authority. Parse failures and valid non-lookup SPL
-// retain their historical asynchronous behavior.
-func (manager *Manager) rejectUnavailableAuthoredLookupAdmission(
+// parseInitialAdmission prevents a lookup-bearing request from entering a
+// path without app/resolver authority. Successful legacy parses also supply
+// the main time range for the queued and journaled snapshot. Parse failures
+// retain their asynchronous behavior on the legacy path.
+func (manager *Manager) parseInitialAdmission(
 	ctx context.Context,
 	request CreateRequest,
-) error {
+) (*spl.Query, error) {
 	if manager.knowledgeAdmissionEnabled(request) && manager.lookupResolver != nil {
-		return nil
+		return nil, nil
 	}
 	parsed, err := parseSPLQuery(ctx, request.SPL)
 	if err != nil {
-		if contextErr := ctx.Err(); contextErr != nil {
-			return contextErr
-		}
-		return nil
+		return nil, ctx.Err()
 	}
 	names, err := authoredLookupNames(parsed)
-	if err != nil {
-		return ErrKnowledgeUnavailable
+	if err != nil || len(names) != 0 {
+		return nil, ErrKnowledgeUnavailable
 	}
-	if len(names) != 0 {
-		return ErrKnowledgeUnavailable
-	}
-	return nil
+	return parsed, nil
 }
 
 func authoredLookupNames(query *spl.Query) ([]string, error) {

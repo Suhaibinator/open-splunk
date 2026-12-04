@@ -191,3 +191,32 @@ func testJob() searchjobs.Job {
 		State:            searchjobs.StateCompleted,
 	}
 }
+
+func TestBuildPlanReplaysJoinAgainstRetainedPickerAndDispatch(t *testing.T) {
+	job := testJob()
+	job.SPL = `index=allowed-a earliest=-2h latest=-1h | join host [search index=allowed-a | fields host service]`
+	job.EffectiveIndexes = []string{"allowed-a"}
+	job.TimeWindowAnchor = job.CreatedAt.Truncate(time.Second).Add(-5 * time.Minute)
+	job.PickerEarliest = job.TimeWindowAnchor.Add(-24 * time.Hour)
+	job.PickerLatest = job.TimeWindowAnchor
+	job.Earliest = job.TimeWindowAnchor.Add(-2 * time.Hour)
+	job.Latest = job.TimeWindowAnchor.Add(-time.Hour)
+
+	logical, err := BuildPlan(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := logical.Operators[0].(*plan.Scan)
+	if !scan.Earliest.Equal(job.Earliest) || !scan.Latest.Equal(job.Latest) {
+		t.Fatalf("main scan window = %v to %v", scan.Earliest, scan.Latest)
+	}
+	for _, operator := range logical.Operators {
+		if join, ok := operator.(*plan.Join); ok {
+			if !join.Earliest.Equal(job.PickerEarliest) || !join.Latest.Equal(job.PickerLatest) {
+				t.Fatalf("join window = %v to %v", join.Earliest, join.Latest)
+			}
+			return
+		}
+	}
+	t.Fatal("replayed plan is missing join")
+}

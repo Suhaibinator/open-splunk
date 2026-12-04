@@ -5,7 +5,7 @@
       "insertion": "search level=\"ERROR\"",
       "detail": "Filter events or transformed rows.",
       "syntax": "search <search-expression>",
-      "documentation": "Filters events, or the rows of a transformed result, with the base-search predicate grammar: bare terms, field=value comparisons, wildcards, AND, OR, NOT and parenthesised groups. The text before the first pipe is an implicit search stage."
+      "documentation": "Filters events, or the rows of a transformed result, with bare terms, field=value comparisons, wildcards, AND, OR, NOT and parenthesised groups. Base searches also accept earliest= and latest= to override the picker for that event source. A join subsearch uses its own modifiers or falls back to the picker."
     },
     {
       "name": "where",
@@ -858,6 +858,18 @@
     }
   ],
   "keywords": [
+    {
+      "name": "earliest=",
+      "insertion": "earliest=-1h",
+      "detail": "Set the inclusive start of the event source's time range.",
+      "highlight": false
+    },
+    {
+      "name": "latest=",
+      "insertion": "latest=now",
+      "detail": "Set the exclusive end of a range that has an earliest modifier.",
+      "highlight": false
+    },
     {
       "name": "AND",
       "insertion": "AND ",

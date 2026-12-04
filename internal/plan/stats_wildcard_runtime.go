@@ -433,6 +433,7 @@ func PrepareStatsWildcard(query *spl.Query, scope Scope) (*StatsWildcardPreparat
 		commandIndex,
 		command,
 		prefix,
+		scope,
 	)
 	if requestErr != nil {
 		return nil, requestErr
@@ -565,6 +566,7 @@ func newStatsWildcardRequest(
 	commandIndex int,
 	command *spl.StatsCommand,
 	prefix *Query,
+	scope Scope,
 ) (StatsWildcardRequest, error) {
 	authoredSource, parsed := query.ParsedSource()
 	if !parsed || sourceDigest == ([sha256.Size]byte{}) || commandIndex < 0 || commandIndex > int(^uint16(0)) ||
@@ -608,6 +610,11 @@ func newStatsWildcardRequest(
 	if !ok {
 		return StatsWildcardRequest{}, &Diagnostic{Code: "SPL_INVALID_QUERY", Message: "stats wc-field prefix semantics are invalid", Range: command.Range}
 	}
+	// Keep the original picker and dispatch anchor for canonical replay while
+	// limiting replay to the exact index boundary of the admitted prefix.
+	indexes := prefix.Operators[0].(*Scan).Indexes
+	scope.AuthorizedIndexes = indexes
+	scope.RequestedIndexes = indexes
 	request := StatsWildcardRequest{
 		sourceDigest:   sourceDigest,
 		scopeDigest:    scopeDigest,
@@ -615,7 +622,7 @@ func newStatsWildcardRequest(
 		maximumPairs:   safecast.MustConv[uint8](remaining + 1),
 		patterns:       patterns,
 		authoredSource: strings.Clone(authoredSource),
-		scope:          statsWildcardScopeFromPlan(prefix),
+		scope:          cloneStatsWildcardScope(scope),
 		basePrefix:     basePrefix,
 	}
 	request.seal = statsWildcardRequestDigest(request)
@@ -803,31 +810,9 @@ func cloneStatsWildcardScope(source Scope) Scope {
 func statsWildcardScopeIsZero(scope Scope) bool {
 	return scope.TenantID == "" && len(scope.AuthorizedIndexes) == 0 &&
 		len(scope.RequestedIndexes) == 0 && scope.Earliest.IsZero() &&
-		scope.Latest.IsZero() && scope.SearchStart.IsZero() &&
+		scope.Latest.IsZero() && scope.SearchStart.IsZero() && scope.TimeWindowAnchor.IsZero() &&
 		scope.SearchTimezone == "" && scope.IndexTimeCutoff.IsZero() &&
 		scope.VisibilityCutoff == nil
-}
-
-func statsWildcardScopeFromPlan(query *Query) Scope {
-	if query == nil || len(query.Operators) == 0 {
-		return Scope{}
-	}
-	scan, ok := query.Operators[0].(*Scan)
-	if !ok || scan == nil {
-		return Scope{}
-	}
-	visibility := scan.VisibilityCutoff
-	return Scope{
-		TenantID:          strings.Clone(scan.TenantID),
-		AuthorizedIndexes: slices.Clone(scan.Indexes),
-		RequestedIndexes:  slices.Clone(scan.Indexes),
-		Earliest:          scan.Earliest,
-		Latest:            scan.Latest,
-		SearchStart:       query.SearchStart,
-		SearchTimezone:    strings.Clone(query.SearchTimezone),
-		IndexTimeCutoff:   scan.IndexTimeCutoff,
-		VisibilityCutoff:  &visibility,
-	}
 }
 
 func statsWildcardPlanSemanticDigest(query *Query) ([sha256.Size]byte, bool) {

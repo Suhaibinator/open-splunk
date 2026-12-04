@@ -29,6 +29,9 @@ func BuildPlan(job searchjobs.Job) (*plan.Query, error) {
 		effectiveIndexes: job.EffectiveIndexes,
 		earliest:         job.Earliest,
 		latest:           job.Latest,
+		pickerEarliest:   job.PickerEarliest,
+		pickerLatest:     job.PickerLatest,
+		timeWindowAnchor: job.TimeWindowAnchor,
 		searchStart:      job.CreatedAt,
 		searchTimezone:   job.TimeRange.Timezone,
 		indexTimeCutoff:  job.IndexTimeCutoff,
@@ -54,6 +57,9 @@ func BuildExecutionPlan(snapshot searchjobs.ExecutionSnapshot) (*plan.Query, err
 		effectiveIndexes:              snapshot.EffectiveIndexes,
 		earliest:                      snapshot.Earliest,
 		latest:                        snapshot.Latest,
+		pickerEarliest:                snapshot.PickerEarliest,
+		pickerLatest:                  snapshot.PickerLatest,
+		timeWindowAnchor:              snapshot.TimeWindowAnchor,
 		searchStart:                   snapshot.SearchStart,
 		searchTimezone:                snapshot.SearchTimezone,
 		indexTimeCutoff:               snapshot.IndexTimeCutoff,
@@ -113,6 +119,9 @@ func BuildExecutionPlanWithKnowledgePrelude(
 		effectiveIndexes:              snapshot.EffectiveIndexes,
 		earliest:                      snapshot.Earliest,
 		latest:                        snapshot.Latest,
+		pickerEarliest:                snapshot.PickerEarliest,
+		pickerLatest:                  snapshot.PickerLatest,
+		timeWindowAnchor:              snapshot.TimeWindowAnchor,
 		searchStart:                   snapshot.SearchStart,
 		searchTimezone:                snapshot.SearchTimezone,
 		indexTimeCutoff:               snapshot.IndexTimeCutoff,
@@ -140,6 +149,9 @@ type planSnapshot struct {
 	effectiveIndexes              []string
 	earliest                      time.Time
 	latest                        time.Time
+	pickerEarliest                time.Time
+	pickerLatest                  time.Time
+	timeWindowAnchor              time.Time
 	searchStart                   time.Time
 	searchTimezone                string
 	indexTimeCutoff               time.Time
@@ -155,13 +167,19 @@ func buildPlan(snapshot planSnapshot) (*plan.Query, error) {
 	}
 	visibilityCutoff := snapshot.visibilityCutoff
 	indexes := slices.Clone(snapshot.effectiveIndexes)
+	pickerEarliest, pickerLatest := snapshot.pickerEarliest, snapshot.pickerLatest
+	if pickerEarliest.IsZero() && pickerLatest.IsZero() {
+		// Older detached jobs retained a single interval for every scan.
+		pickerEarliest, pickerLatest = snapshot.earliest, snapshot.latest
+	}
 	scope := plan.Scope{
 		TenantID:          snapshot.tenantID,
 		AuthorizedIndexes: indexes,
 		RequestedIndexes:  slices.Clone(indexes),
 		SearchJobID:       snapshot.searchJobID,
-		Earliest:          snapshot.earliest,
-		Latest:            snapshot.latest,
+		Earliest:          pickerEarliest,
+		Latest:            pickerLatest,
+		TimeWindowAnchor:  snapshot.timeWindowAnchor,
 		SearchStart:       snapshot.searchStart,
 		SearchTimezone:    snapshot.searchTimezone,
 		IndexTimeCutoff:   snapshot.indexTimeCutoff,
@@ -182,6 +200,10 @@ func buildPlan(snapshot planSnapshot) (*plan.Query, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	scan, ok := logical.Operators[0].(*plan.Scan)
+	if !ok || !scan.Earliest.Equal(snapshot.earliest) || !scan.Latest.Equal(snapshot.latest) {
+		return nil, errors.New("rebuild immutable search plan: effective time range changed")
 	}
 	wantIndexes := slices.Clone(indexes)
 	slices.Sort(wantIndexes)

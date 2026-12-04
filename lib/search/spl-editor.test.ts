@@ -5,9 +5,18 @@ import {
   applyDiagnosticFix,
   completionContextAt,
   getQueryDiagnostic,
+  hasBaseSearchTimeModifier,
   isCursorInQuotedValue,
   utf16OffsetsForUtf8ByteOffsets,
 } from "./spl-editor";
+
+test("timeline zoom detects time modifiers on the main event source", () => {
+  assert.equal(hasBaseSearchTimeModifier("index=main (earliest>=-1h latest<now)"), true);
+  assert.equal(hasBaseSearchTimeModifier(" | search Earliest = -1h | table _time"), true);
+  assert.equal(hasBaseSearchTimeModifier('index=main message="tag earliest=-1h | search latest=now"'), false);
+  assert.equal(hasBaseSearchTimeModifier("index=main | join trace_id [search earliest=-1h | fields trace_id]"), false);
+  assert.equal(hasBaseSearchTimeModifier("index=main | eval earliest=0"), false);
+});
 
 test("editor diagnoses and repairs unclosed single-quoted fields", () => {
   const source = `index=main\n| eval 'HTTP Status=1`;

@@ -75,6 +75,7 @@ func (manager *Manager) Validate(ctx context.Context, request ValidateRequest) (
 		Earliest:                request.TimeRange.Earliest(),
 		Latest:                  request.TimeRange.Latest(),
 		SearchStart:             anchor,
+		TimeWindowAnchor:        request.TimeRange.Anchor(),
 		SearchTimezone:          intent.Timezone,
 		IndexTimeCutoff:         anchor,
 		VisibilityCutoff:        &visibilityCutoff,

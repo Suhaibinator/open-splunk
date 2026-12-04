@@ -239,7 +239,7 @@ func buildStrcatCommand(
 	}, nil
 }
 
-func buildAddInfoCommand(command *spl.AddInfoCommand, scope Scope) (*Extend, error) {
+func buildAddInfoCommand(command *spl.AddInfoCommand, scope Scope, window searchWindow) (*Extend, error) {
 	if command == nil || command.Range == (spl.Range{}) {
 		return nil, &Diagnostic{
 			Code:    "SPL_UNSUPPORTED_ADDINFO_SYNTAX",
@@ -272,8 +272,8 @@ func buildAddInfoCommand(command *spl.AddInfoCommand, scope Scope) (*Extend, err
 		name  string
 		value Value
 	}{
-		{name: "info_min_time", value: unixSecondsValue(scope.Earliest)},
-		{name: "info_max_time", value: unixSecondsValue(scope.Latest)},
+		{name: "info_min_time", value: unixSecondsValue(window.start)},
+		{name: "info_max_time", value: unixSecondsValue(window.end)},
 		{name: "info_search_time", value: unixSecondsValue(scope.SearchStart)},
 		{name: "info_sid", value: sid},
 	}
