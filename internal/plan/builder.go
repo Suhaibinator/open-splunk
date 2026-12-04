@@ -13,7 +13,6 @@ import (
 	"fortio.org/safecast"
 
 	"github.com/Suhaibinator/open-splunk/internal/eventfields"
-	"github.com/Suhaibinator/open-splunk/internal/ianatimezone"
 	"github.com/Suhaibinator/open-splunk/internal/nilcheck"
 	"github.com/Suhaibinator/open-splunk/internal/spl"
 	"github.com/Suhaibinator/open-splunk/internal/splpath"
@@ -64,13 +63,18 @@ type Scope struct {
 	// AllowUnboundSearchJobID admits addinfo only for non-executing validation
 	// and suggestion planning. It never grants executable/public SID authority.
 	AllowUnboundSearchJobID bool
-	Earliest                time.Time
-	Latest                  time.Time
+	// Earliest and Latest are the picker bounds inherited by source searches
+	// without an authored time window.
+	Earliest time.Time
+	Latest   time.Time
 	// SearchStart is the immutable server clock value captured when the search
 	// is admitted. It must not be derived from either storage cutoff below.
-	SearchStart     time.Time
-	SearchTimezone  string
-	IndexTimeCutoff time.Time
+	SearchStart time.Time
+	// TimeWindowAnchor is the dispatch reference shared with the picker.
+	// It defaults to SearchStart for callers without a separate dispatch time.
+	TimeWindowAnchor time.Time
+	SearchTimezone   string
+	IndexTimeCutoff  time.Time
 	// VisibilityCutoff must be resolved by the storage writer when the search
 	// job starts. A pointer distinguishes an empty-table cutoff of zero from a
 	// caller that forgot to establish an immutable snapshot.
@@ -105,27 +109,23 @@ func buildWithRelationBudget(query *spl.Query, scope Scope, inputFields []string
 	if scope.TenantID == "" {
 		return nil, &Diagnostic{Code: "SPL_INVALID_SCOPE", Message: "tenant scope is empty", Range: query.Range}
 	}
-	earliest := scope.Earliest.UTC()
-	latest := scope.Latest.UTC()
 	searchStart := scope.SearchStart.UTC()
 	cutoff := scope.IndexTimeCutoff.UTC()
-	if earliest.IsZero() || latest.IsZero() || !earliest.Before(latest) {
-		return nil, &Diagnostic{Code: "SPL_INVALID_TIME_RANGE", Message: "time range must be a non-empty half-open interval", Range: query.Range}
-	}
 	if cutoff.IsZero() {
 		return nil, &Diagnostic{Code: "SPL_INVALID_TIME_RANGE", Message: "index-time cutoff is required", Range: query.Range}
 	}
 	if searchStart.IsZero() {
 		return nil, &Diagnostic{Code: "SPL_INVALID_SEARCH_START", Message: "search-start anchor is required", Range: query.Range}
 	}
-	searchLocation, err := ianatimezone.Load(scope.SearchTimezone)
+	searchLocation, err := loadSearchLocation(scope, query.Range)
 	if err != nil {
-		return nil, &Diagnostic{
-			Code:    "SPL_INVALID_SEARCH_TIMEZONE",
-			Message: "effective search timezone is invalid",
-			Range:   query.Range,
-		}
+		return nil, err
 	}
+	window, sourcePredicate, err := resolveSearchSource(query.Search, query.TimeModifiers, scope, searchLocation, query.Range, true)
+	if err != nil {
+		return nil, err
+	}
+	earliest, latest := window.start, window.end
 	if scope.VisibilityCutoff == nil {
 		return nil, &Diagnostic{Code: "SPL_INVALID_SNAPSHOT", Message: "storage visibility cutoff is required", Range: query.Range}
 	}
@@ -144,12 +144,8 @@ func buildWithRelationBudget(query *spl.Query, scope Scope, inputFields []string
 		VisibilityCutoff: *scope.VisibilityCutoff,
 		Range:            query.Range,
 	})
-	if query.Search != nil && inputFields == nil {
-		expression, convertErr := convertExpression(query.Search)
-		if convertErr != nil {
-			return nil, convertErr
-		}
-		result.Operators = append(result.Operators, &Filter{Expression: expression, Range: query.Search.SourceRange()})
+	if sourcePredicate != nil && inputFields == nil {
+		result.Operators = append(result.Operators, &Filter{Expression: sourcePredicate, Range: sourcePredicate.SourceRange()})
 	}
 
 	outputSchemaKnown := inputFields != nil
@@ -327,7 +323,7 @@ commands:
 			result.Operators = append(result.Operators, operator)
 			publishOutputFieldAndTrackTime(command.Destination)
 		case *spl.AddInfoCommand:
-			operator, buildErr := buildAddInfoCommand(command, scope)
+			operator, buildErr := buildAddInfoCommand(command, scope, window)
 			if buildErr != nil {
 				return nil, buildErr
 			}
@@ -535,7 +531,7 @@ commands:
 			})
 			publishOutputFieldAndTrackTime(command.Output)
 		case *spl.JoinCommand:
-			op, err := buildJoin(command, scope)
+			op, err := buildJoin(command, scope, searchLocation)
 			if err != nil {
 				return nil, err
 			}

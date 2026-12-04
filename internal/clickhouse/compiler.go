@@ -3482,6 +3482,7 @@ type compiledSortKey struct {
 func compileScan(
 	database, table string,
 	scan *plan.Scan,
+	join *plan.Join,
 	searchStart time.Time,
 	searchTimezone string,
 ) (string, compileState, []any, error) {
@@ -3526,16 +3527,24 @@ func compileScan(
 			") AS " + quoteIdentifier(internalSortSourceIdentityColumn),
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(scan.Indexes)), ", ")
+	eventTime, timeArgs := compileEventTimeWindow("event_time", scan.Earliest, scan.Latest)
+	if distinctJoinTime(scan, join) {
+		if !join.Earliest.Before(join.Latest) || !SupportsSearchTimeRange(join.Earliest, join.Latest) {
+			return "", compileState{}, nil, errors.New("compile ClickHouse query: Join has an invalid time scope")
+		}
+		rightTime, rightTimeArgs := compileEventTimeWindow("event_time", join.Earliest, join.Latest)
+		eventTime = "((" + eventTime + ") OR (" + rightTime + "))"
+		timeArgs = append(timeArgs, rightTimeArgs...)
+	}
 	where := []string{
 		quoteIdentifier("tenant_id") + " = ?",
 		quoteIdentifier("index_name") + " IN (" + placeholders + ")",
-		quoteIdentifier("event_time") + " >= parseDateTime64BestEffort(?, 9, 'UTC')",
-		quoteIdentifier("event_time") + " < parseDateTime64BestEffort(?, 9, 'UTC')",
+		eventTime,
 		quoteIdentifier("index_time") + " <= parseDateTime64BestEffort(?, 3, 'UTC')",
 		quoteIdentifier("expires_at") + " > parseDateTime64BestEffort(?, 3, 'UTC')",
 		quoteIdentifier("visibility_seq") + " <= ?",
 	}
-	args := make([]any, 0, len(scan.Indexes)+6)
+	args := make([]any, 0, len(scan.Indexes)+4+len(timeArgs))
 	args = append(args, compiledReadScopeArgument{ordinal: 0, value: scan.TenantID})
 	for ordinal, index := range scan.Indexes {
 		args = append(args, compiledReadScopeArgument{ordinal: ordinal + 1, value: index})
@@ -3546,9 +3555,8 @@ func compileScan(
 	// DateTime64(3) snapshot. Text also avoids UnixNano overflow for supported
 	// pre-epoch and upper-bound DateTime64 values.
 	indexTimeCutoff := formatDateTime64Milliseconds(scan.IndexTimeCutoff)
+	args = append(args, timeArgs...)
 	args = append(args,
-		formatDateTime64Nanoseconds(scan.Earliest),
-		formatDateTime64Nanoseconds(scan.Latest),
 		indexTimeCutoff,
 		indexTimeCutoff,
 		scan.VisibilityCutoff,
@@ -3683,6 +3691,12 @@ func compileExpressionWithRawTextIndex(
 			return "", nil, err
 		}
 		return "NOT (" + operand + ")", args, nil
+	case *plan.TimeWindowExpression:
+		if expression == nil || !expression.Earliest.Before(expression.Latest) || !SupportsSearchTimeRange(expression.Earliest, expression.Latest) {
+			return "", nil, errors.New("compile ClickHouse predicate: search time window is invalid")
+		}
+		predicate, args := compileEventTimeWindow(internalSortTimeColumn, expression.Earliest, expression.Latest)
+		return "(" + predicate + ")", args, nil
 	case *plan.TextExpression:
 		raw, ok := state.visible["_raw"]
 		if !ok {

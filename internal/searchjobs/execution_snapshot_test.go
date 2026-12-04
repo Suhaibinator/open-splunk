@@ -85,6 +85,8 @@ func TestCompletedExecutionSnapshotForReturnsDetachedExecutionMetadata(t *testin
 		EffectiveIndexes: []string{"alpha"},
 		Earliest:         earliest.UTC(),
 		Latest:           latest.UTC(),
+		PickerEarliest:   earliest.UTC(),
+		PickerLatest:     latest.UTC(),
 		SearchStart:      completed.CreatedAt,
 		SearchTimezone:   "UTC",
 		IndexTimeCutoff:  now.UTC(),
@@ -471,6 +473,15 @@ func TestExecutionSnapshotEqualCoversEveryFieldAndIndexOrder(t *testing.T) {
 		}},
 		{name: "latest", mutate: func(snapshot *ExecutionSnapshot) {
 			snapshot.Latest = snapshot.Latest.Add(time.Nanosecond)
+		}},
+		{name: "picker earliest", mutate: func(snapshot *ExecutionSnapshot) {
+			snapshot.PickerEarliest = snapshot.PickerEarliest.Add(time.Nanosecond)
+		}},
+		{name: "picker latest", mutate: func(snapshot *ExecutionSnapshot) {
+			snapshot.PickerLatest = snapshot.PickerLatest.Add(time.Nanosecond)
+		}},
+		{name: "time window anchor", mutate: func(snapshot *ExecutionSnapshot) {
+			snapshot.TimeWindowAnchor = snapshot.TimeWindowAnchor.Add(time.Nanosecond)
 		}},
 		{name: "search start", mutate: func(snapshot *ExecutionSnapshot) {
 			snapshot.SearchStart = snapshot.SearchStart.Add(time.Nanosecond)

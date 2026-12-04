@@ -28,6 +28,8 @@ type preparedKnowledgeAdmission struct {
 	wildcardExpansion plan.StatsWildcardExpansion
 	summary           *opensplunk.KnowledgeSnapshotSummary
 	effective         []string
+	earliest          time.Time
+	latest            time.Time
 	metadataBytes     uint64
 	remainingRuntime  time.Duration
 }
@@ -114,6 +116,7 @@ func (manager *Manager) prepareKnowledgeAdmissionForJob(
 		Earliest:          request.TimeRange.Earliest(),
 		Latest:            request.TimeRange.Latest(),
 		SearchStart:       searchStart,
+		TimeWindowAnchor:  request.TimeRange.Anchor(),
 		SearchTimezone:    request.TimeRange.Intent().Timezone,
 		IndexTimeCutoff:   searchStart,
 		VisibilityCutoff:  &visibilityCutoff,
@@ -131,6 +134,10 @@ func (manager *Manager) prepareKnowledgeAdmissionForJob(
 	resolutionPlan := logical
 	if resolutionPlan == nil {
 		resolutionPlan = prefix
+	}
+	scan, scanOK := resolutionPlan.Operators[0].(*plan.Scan)
+	if !scanOK {
+		return preparedKnowledgeAdmission{}, manager.safeKnowledgeAdmissionError(ctx, "plan_validation", ErrKnowledgeUnavailable)
 	}
 	if err := manager.operationContextError(admissionContext); err != nil {
 		return preparedKnowledgeAdmission{}, manager.safeKnowledgeAdmissionError(ctx, "catalog_resolve", err)
@@ -321,6 +328,8 @@ func (manager *Manager) prepareKnowledgeAdmissionForJob(
 		wildcardExpansion: wildcardExpansion.Clone(),
 		summary:           summary,
 		effective:         cloneStrings(logical.EffectiveIndexes),
+		earliest:          scan.Earliest,
+		latest:            scan.Latest,
 		metadataBytes:     metadataBytes,
 		remainingRuntime:  remainingRuntime,
 	}, nil

@@ -63,7 +63,7 @@ interface EventsPanelProps {
   timelineDisplay: TimelineDisplay;
   timelinePoints: TimelinePoint[];
   timelineSelection: readonly [number, number] | null;
-  timelineSelectionZoomable: boolean;
+  timelineZoomUnavailableReason: string | null;
   wrapEvents: boolean;
   applyPivot: (field: string, value: DemoScalar, mode: PivotMode, runImmediately?: boolean) => void;
   copyText: (text: string, message: string) => Promise<void> | void;
@@ -178,7 +178,7 @@ export function EventsPanel({
   timelineDisplay,
   timelinePoints,
   timelineSelection,
-  timelineSelectionZoomable,
+  timelineZoomUnavailableReason,
   wrapEvents,
   applyPivot,
   copyText,
@@ -395,14 +395,15 @@ export function EventsPanel({
               <button type="button" disabled={!canZoomOut} onClick={zoomOutTimeline}><AppIcon name="minus" size="sm" /> Zoom Out</button>
               <button
                 type="button"
-                disabled={!timelineSelectionZoomable}
-                title={timelineSelection !== null && !timelineSelectionZoomable ? "This bucket does not include an authoritative end boundary." : undefined}
+                disabled={timelineSelection === null || timelineZoomUnavailableReason !== null}
+                title={timelineZoomUnavailableReason ?? undefined}
                 onClick={zoomTimeline}
               ><AppIcon name="plus" size="sm" /> Zoom to Selection</button>
               <button type="button" disabled={timelineSelection === null} onClick={() => { setTimelineStart(null); setTimelineEnd(null); }}><AppIcon name="close" size="sm" /> Deselect</button>
             </div>
             <span>
               {timelineSelection === null ? (backendEnabled ? "Automatic time span" : "20 minutes per column") : `${timelinePoints[timelineSelection[0]]?.label ?? ""} – ${timelinePoints[timelineSelection[1]]?.label ?? ""}`}
+              {timelineZoomUnavailableReason === null ? "" : ` · ${timelineZoomUnavailableReason}`}
               {hasApproximateTimelineCoordinates ? " · ≈ scale; exact counts on hover" : ""}
             </span>
           </div>

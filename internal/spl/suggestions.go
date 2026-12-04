@@ -521,7 +521,7 @@ func classifySuggestionContext(tokens []token, prefix string, replacement Range)
 	base := SuggestionContext{Prefix: prefix, Replacement: replacement}
 	stage, stageStart, followsPipeline := activeSuggestionStage(tokens)
 	if !followsPipeline {
-		return classifySearchSuggestion(base, stage)
+		return classifySourceSearchSuggestion(base, stage)
 	}
 	base.PipelinePrefixEnd = tokens[stageStart-1].sourceRange.Start.Offset
 
@@ -536,6 +536,9 @@ func classifySuggestionContext(tokens []token, prefix string, replacement Range)
 	body := stage[1:]
 	switch command {
 	case "search":
+		if stageStart == 1 {
+			return classifySourceSearchSuggestion(base, body)
+		}
 		return classifySearchSuggestion(base, body)
 	case "where":
 		base.AllowsQuotedScalarFields = true
@@ -809,6 +812,30 @@ func strictBooleanSuggestionValue(value token) bool {
 func exactFieldSuggestionValue(value token) bool {
 	return value.kind == tokenWord && IsExactUnquotedFieldName(value.text) &&
 		!strings.HasPrefix(strings.ToLower(value.text), "__os_")
+}
+
+func classifySourceSearchSuggestion(context SuggestionContext, tokens []token) SuggestionContext {
+	context = classifySearchSuggestion(context, tokens)
+	if context.Prefix == "" || !context.Allows(SuggestionKindKeyword) {
+		return context
+	}
+	if len(tokens) > 0 && tokenWordEqual(tokens[len(tokens)-1], "NOT") {
+		return context
+	}
+	prefix := eventfields.FoldASCII(context.Prefix)
+	if strings.HasPrefix("earliest=", prefix) {
+		context.Keywords = append(context.Keywords, "earliest=")
+	}
+	if strings.HasPrefix("latest=", prefix) {
+		for index := 0; index+1 < len(tokens); index++ {
+			if tokenWordEqual(tokens[index], "earliest") &&
+				(tokens[index+1].kind == tokenEqual || tokens[index+1].kind == tokenGreaterEqual) {
+				context.Keywords = append(context.Keywords, "latest=")
+				break
+			}
+		}
+	}
+	return context
 }
 
 func classifySearchSuggestion(context SuggestionContext, tokens []token) SuggestionContext {

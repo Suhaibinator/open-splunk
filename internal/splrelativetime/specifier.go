@@ -91,6 +91,16 @@ func (specifier *Specifier) appendOperation(operation Operation) error {
 // CompileSpecifier accepts one optional signed offset, one optional snap, and
 // one optional signed post-snap offset. Offset-only programs do not snap.
 func CompileSpecifier(source string) (Specifier, error) {
+	return compileSpecifier(source, false)
+}
+
+// CompileSearchModifier also accepts two consecutive signed offsets, as in
+// the documented search bound -7d+5h.
+func CompileSearchModifier(source string) (Specifier, error) {
+	return compileSpecifier(source, true)
+}
+
+func compileSpecifier(source string, allowChainedOffsets bool) (Specifier, error) {
 	if len(source) > MaximumSpecifierBytes {
 		return Specifier{}, ErrSpecifierTooLarge
 	}
@@ -126,17 +136,18 @@ func CompileSpecifier(source string) (Specifier, error) {
 		}
 		return specifier, nil
 	}
-	if source[offset] != '@' {
+	if source[offset] == '@' {
+		snap, next, err := parseSnap(source, offset)
+		if err != nil {
+			return Specifier{}, err
+		}
+		if err := specifier.appendOperation(snap); err != nil {
+			return Specifier{}, err
+		}
+		offset = next
+	} else if !allowChainedOffsets || specifier.operationCount == 0 {
 		return Specifier{}, ErrInvalidSpecifier
 	}
-	snap, next, err := parseSnap(source, offset)
-	if err != nil {
-		return Specifier{}, err
-	}
-	if err := specifier.appendOperation(snap); err != nil {
-		return Specifier{}, err
-	}
-	offset = next
 
 	if offset < len(source) {
 		if source[offset] != '+' && source[offset] != '-' {

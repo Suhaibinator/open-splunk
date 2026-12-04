@@ -31,9 +31,10 @@ type Node interface {
 
 // Query is an SPL base search followed by zero or more pipe commands.
 type Query struct {
-	Search   Expr
-	Commands []Command
-	Range    Range
+	Search        Expr
+	TimeModifiers TimeModifiers
+	Commands      []Command
+	Range         Range
 
 	// parsedEvalPredicates is parser-owned provenance for the exact number of
 	// eval/where predicate leaves admitted from source. Logical planning keeps
@@ -47,6 +48,25 @@ type Query struct {
 	parsedSource string
 	parsed       bool
 }
+
+// TimeModifiers holds the explicitly authored time bounds for one source search.
+// An empty endpoint was omitted. Each endpoint range spans its full assignment.
+type TimeModifiers struct {
+	Earliest      string
+	Latest        string
+	Range         Range
+	EarliestRange Range
+	LatestRange   Range
+}
+
+// TimeWindowExpr restricts one branch of an OR search to its own time window.
+type TimeWindowExpr struct {
+	TimeModifiers TimeModifiers
+	Range         Range
+}
+
+func (*TimeWindowExpr) expression()          {}
+func (e *TimeWindowExpr) SourceRange() Range { return e.Range }
 
 // ParsedCanonicalClone reparses the exact privately retained source and
 // returns a detached AST only when every current public and private AST field

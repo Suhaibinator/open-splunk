@@ -406,6 +406,40 @@ func TestAnalyzeSuggestionContextIncompleteGrammar(t *testing.T) {
 	}
 }
 
+func TestSuggestSourceTimeModifiers(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		source    string
+		insertion string
+	}{
+		{"index=main ear", "earliest=-1h"},
+		{"| search index=main ear", "earliest=-1h"},
+		{"index=main earliest=-1h lat", "latest=now"},
+		{"index=main lat", ""},
+		{"index=main | search ear", ""},
+		{"index=main NOT ear", ""},
+	} {
+		t.Run(test.source, func(t *testing.T) {
+			t.Parallel()
+			result := Suggest(test.source, len(test.source), 20)
+			if result.Diagnostic != nil {
+				t.Fatal(result.Diagnostic)
+			}
+			for _, item := range result.Suggestions {
+				if item.Kind == SuggestionKindKeyword && (item.Label == "earliest=" || item.Label == "latest=") {
+					if item.Insertion != test.insertion {
+						t.Fatalf("time modifier insertion = %q, want %q", item.Insertion, test.insertion)
+					}
+					return
+				}
+			}
+			if test.insertion != "" {
+				t.Fatalf("missing time modifier insertion %q", test.insertion)
+			}
+		})
+	}
+}
+
 func TestAnalyzeSuggestionContextAuthoredOperatorsReplaceOnlyTheActiveFragment(t *testing.T) {
 	t.Parallel()
 

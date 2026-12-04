@@ -3134,6 +3134,8 @@ func nilPlanExpression(expression plan.Expression) bool {
 		return expression == nil
 	case *plan.NotExpression:
 		return expression == nil
+	case *plan.TimeWindowExpression:
+		return expression == nil
 	case *plan.TextExpression:
 		return expression == nil
 	case *plan.ComparisonExpression:

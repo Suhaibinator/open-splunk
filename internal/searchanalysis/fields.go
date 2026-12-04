@@ -1293,6 +1293,9 @@ func fieldSnapshotFingerprint(snapshot searchjobs.ExecutionSnapshot) ([sha256.Si
 	}
 	writeFingerprintTime(hasher, snapshot.Earliest)
 	writeFingerprintTime(hasher, snapshot.Latest)
+	writeFingerprintTime(hasher, snapshot.PickerEarliest)
+	writeFingerprintTime(hasher, snapshot.PickerLatest)
+	writeFingerprintTime(hasher, snapshot.TimeWindowAnchor)
 	writeFingerprintTime(hasher, snapshot.SearchStart)
 	writeFingerprintString(hasher, snapshot.SearchTimezone)
 	writeFingerprintTime(hasher, snapshot.IndexTimeCutoff)

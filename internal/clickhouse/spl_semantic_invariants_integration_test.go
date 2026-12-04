@@ -8,7 +8,130 @@ import (
 
 	opensplunk "github.com/Suhaibinator/open-splunk/gen/go/open_splunk"
 	"github.com/Suhaibinator/open-splunk/internal/ingest"
+	"github.com/Suhaibinator/open-splunk/internal/plan"
+	"github.com/Suhaibinator/open-splunk/internal/spl"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+func TestSPLSearchTimeWindowsAgainstClickHouse(t *testing.T) {
+	requireClickHouseIntegration(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	connection, store := startClickHouseStoreFixture(t, ctx)
+	const index = "search-time-windows"
+	searchStart := time.Date(2026, time.August, 13, 12, 0, 0, 0, time.UTC)
+	indexTime := searchStart.Add(-2 * time.Minute)
+	newEvent := func(id, source, host string, offset time.Duration) *ingest.StoredEvent {
+		event := testStoredEvent(id, index, indexTime)
+		event.Event.Source = source
+		event.Event.Host = host
+		event.Event.EventTime = timestamppb.New(searchStart.Add(offset))
+		return event
+	}
+	_, queryContext := storeScalarFunctionIntegrationFixtures(
+		ctx, t, store, indexTime, index, "search-time-windows-batch", 1,
+		newEvent("before-start", "left", "common", -time.Hour-time.Nanosecond),
+		newEvent("at-start", "left", "common", -time.Hour),
+		newEvent("before-first-end", "left", "outer-only", -55*time.Minute-time.Nanosecond),
+		newEvent("at-first-end", "left", "common", -55*time.Minute),
+		newEvent("in-gap", "left", "common", -45*time.Minute),
+		newEvent("wrong-branch", "right", "outer-only", -59*time.Minute),
+		newEvent("at-second-start", "right", "common", -30*time.Minute),
+		newEvent("at-second-end", "right", "outer-only", -20*time.Minute),
+		newEvent("before-now", "left", "common", -time.Nanosecond),
+		newEvent("at-now", "left", "common", 0),
+	)
+	visibilityCutoff, err := store.VisibilityCutoff(ctx)
+	if err != nil {
+		t.Fatalf("capture search time window visibility cutoff: %v", err)
+	}
+	scope := plan.Scope{
+		TenantID:          "tenant",
+		AuthorizedIndexes: []string{index},
+		Earliest:          searchStart.Add(-50 * time.Minute),
+		Latest:            searchStart.Add(-40 * time.Minute),
+		SearchStart:       searchStart,
+		SearchTimezone:    "UTC",
+		IndexTimeCutoff:   searchStart.Add(-time.Minute),
+		VisibilityCutoff:  &visibilityCutoff,
+	}
+	cases := []struct {
+		name   string
+		source string
+		want   []string
+	}{
+		{
+			name:   "picker control",
+			source: `index=search-time-windows`,
+			want:   []string{"in-gap"},
+		},
+		{
+			name:   "explicit window outside the picker",
+			source: `index=search-time-windows earliest=-60m latest=-55m source=left`,
+			want:   []string{"at-start", "before-first-end"},
+		},
+		{
+			name: "disjoint branch windows",
+			source: `index=search-time-windows (` +
+				`(source=left earliest=-60m latest=-55m) OR (source=right earliest=-30m latest=-20m))`,
+			want: []string{"at-second-start", "at-start", "before-first-end"},
+		},
+		{
+			name: "branch without modifiers inherits the picker",
+			source: `index=search-time-windows (` +
+				`(source=right earliest=-30m latest=-20m) OR source=left)`,
+			want: []string{"at-second-start", "in-gap"},
+		},
+		{
+			name:   "exclusive fixed search start",
+			source: `index=search-time-windows earliest=-1m latest=now`,
+			want:   []string{"before-now"},
+		},
+		{
+			name: "independent join source windows",
+			source: `index=search-time-windows source=left earliest=-60m latest=-55m | fields host, event_id` +
+				` | join host [search index=search-time-windows source=right earliest=-30m latest=-20m | fields host]`,
+			want: []string{"at-start"},
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			source := test.source + ` | sort event_id | table event_id`
+			parsed, err := spl.Parse(source)
+			if err != nil {
+				t.Fatalf("parse SPL %q: %v", source, err)
+			}
+			logical, err := plan.Build(parsed, scope)
+			if err != nil {
+				t.Fatalf("plan SPL %q: %v", source, err)
+			}
+			compiled, err := (Compiler{}).Compile(logical)
+			if err != nil {
+				t.Fatalf("compile SPL %q: %v", source, err)
+			}
+			rows, err := connection.Query(queryContext, compiled.SQL, compiled.Args...)
+			if err != nil {
+				t.Fatalf("query SPL %q: %v\nSQL: %s\nargs: %#v", source, err, compiled.SQL, compiled.Args)
+			}
+			defer rows.Close()
+			var got []string
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					t.Fatalf("scan event ID: %v", err)
+				}
+				got = append(got, id)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatalf("iterate event IDs: %v", err)
+			}
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("event IDs = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
 
 // TestSPLSemanticInvariantsAgainstClickHouse checks pairs of SPL pipelines
 // whose rewrites must not change the selected events. These comparisons are

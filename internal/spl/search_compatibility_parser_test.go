@@ -73,11 +73,11 @@ func TestParseRejectsUnsupportedSearchDirectivesPrecisely(t *testing.T) {
 	}
 }
 
-func TestParseRejectsInlineSearchTimeModifiersPrecisely(t *testing.T) {
+func TestParseRejectsUnsupportedSearchTimeModifiersPrecisely(t *testing.T) {
 	t.Parallel()
 	// These names alter the search time range and must not be compared as event fields:
 	// https://help.splunk.com/en/splunk-enterprise/search/spl-search-reference/9.3/time-format-variables-and-modifiers/time-modifiers
-	for _, modifier := range []string{"earliest", "latest", "starttime", "endtime", "timeformat", "_index_earliest", "_index_latest"} {
+	for _, modifier := range []string{"starttime", "endtime", "timeformat", "_index_earliest", "_index_latest"} {
 		source := `index=main ` + modifier + `="09/14/2026:00:00:00"`
 		_, err := Parse(source)
 		diagnostic := &Diagnostic{}

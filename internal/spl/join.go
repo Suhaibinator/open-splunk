@@ -8,11 +8,12 @@ import (
 // JoinCommand combines rows on explicit, same-named keys. The right branch
 // reads a base search with an explicit fields/table projection.
 type JoinCommand struct {
-	Left   bool
-	Keys   []ExactCommandField
-	Search Expr
-	Fields []ExactCommandField
-	Range  Range
+	Left          bool
+	Keys          []ExactCommandField
+	Search        Expr
+	TimeModifiers TimeModifiers
+	Fields        []ExactCommandField
+	Range         Range
 }
 
 func (*JoinCommand) command()             {}
@@ -65,11 +66,12 @@ func (p *parser) parseJoinCommand(name token) (Command, error) {
 	if p.isKeyword("search") {
 		p.advance()
 	}
-	filter, err := p.parseSearchExpression()
+	filter, modifiers, err := p.parseSourceSearch()
 	if err != nil {
 		return nil, err
 	}
 	command.Search = filter
+	command.TimeModifiers = modifiers
 	if !p.match(tokenPipe) || (!p.isKeyword("fields") && !p.isKeyword("table")) {
 		return nil, p.errorAtCurrent("SPL_UNSUPPORTED_JOIN_SYNTAX", "end the join subsearch with fields or table and an explicit field list")
 	}

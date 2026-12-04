@@ -179,6 +179,7 @@ import {
   applyDiagnosticFix,
   completionContextAt,
   getQueryDiagnostic,
+  hasBaseSearchTimeModifier,
   type SplDiagnostic,
   utf16OffsetsForUtf8ByteOffsets,
 } from "@/lib/search/spl-editor";
@@ -1513,7 +1514,14 @@ export function SearchWorkspace({
     () => authoritativeTimelineRange(timelinePoints, timelineSelection),
     [timelinePoints, timelineSelection],
   );
-  const timelineSelectionZoomable = timelineSelectionRange !== null;
+  const timelineZoomUsesAuthoredRange = useMemo(
+    () => backendEnabled && hasBaseSearchTimeModifier(submittedQuery),
+    [backendEnabled, submittedQuery],
+  );
+  const timelineZoomUnavailableReason = timelineSelection === null ? null
+    : timelineZoomUsesAuthoredRange ? "Edit the SPL time modifiers to narrow this search."
+    : timelineSelectionRange === null ? "This bucket does not include an authoritative end boundary."
+    : null;
   const selectedTimelineCount = useMemo(() => {
     if (timelineSelection === null) return null;
     const points = timelinePoints.slice(timelineSelection[0], timelineSelection[1] + 1);
@@ -5746,10 +5754,8 @@ export function SearchWorkspace({
 
   function zoomTimeline() {
     if (backendWorkspaceTransitionBlocked()) return;
-    if (timelineSelection === null || !timelineSelectionZoomable) {
-      if (timelineSelection !== null) {
-        showToast("This bucket has no authoritative end boundary, so it cannot be used for time zoom.", "warning");
-      }
+    if (timelineZoomUnavailableReason !== null) {
+      showToast(timelineZoomUnavailableReason, "warning");
       return;
     }
     if (timelineSelectionRange === null) return;
@@ -8241,7 +8247,7 @@ export function SearchWorkspace({
           timelineDisplay={timelineDisplay}
           timelinePoints={timelinePoints}
           timelineSelection={timelineSelection}
-          timelineSelectionZoomable={timelineSelectionZoomable}
+          timelineZoomUnavailableReason={timelineZoomUnavailableReason}
           wrapEvents={wrapEvents}
           applyPivot={applyPivot}
           copyText={copyText}

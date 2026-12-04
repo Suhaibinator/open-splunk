@@ -384,8 +384,13 @@ type Job struct {
 	TimeRange        searchtime.Intent
 	AppID            string
 	Source           JobSource
-	Earliest         time.Time
-	Latest           time.Time
+	// Earliest and Latest describe the effective main scan.
+	Earliest time.Time
+	Latest   time.Time
+	// Picker bounds are dispatched defaults for independently scoped subsearches.
+	PickerEarliest   time.Time
+	PickerLatest     time.Time
+	TimeWindowAnchor time.Time
 	IndexTimeCutoff  time.Time
 	VisibilityCutoff uint64
 	// KnowledgeSnapshot is the bounded, definition-free identity and canonical

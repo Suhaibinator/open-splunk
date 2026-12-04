@@ -2,6 +2,7 @@ package plan
 
 import (
 	"slices"
+	"time"
 
 	"github.com/Suhaibinator/open-splunk/internal/spl"
 )
@@ -9,28 +10,32 @@ import (
 // Join reads a filtered branch of the same scoped event source. Only selected
 // non-key fields are imported from the first matching row.
 type Join struct {
-	Keys, Outputs []FieldRef
-	Filter        Expression
-	Left          bool
-	Range         spl.Range
+	Keys, Outputs    []FieldRef
+	Filter           Expression
+	Earliest, Latest time.Time
+	Left             bool
+	Range            spl.Range
 }
 
 func (*Join) operator()                 {}
 func (*Join) LogicalName() string       { return "Join" }
 func (op *Join) SourceRange() spl.Range { return op.Range }
 
-func buildJoin(command *spl.JoinCommand, scope Scope) (*Join, error) {
-	if command == nil || command.Search == nil || len(command.Keys) == 0 || len(command.Keys) > spl.MaximumExplicitProjectionFields || len(command.Fields) == 0 || len(command.Fields) > spl.MaximumExplicitProjectionFields {
+func buildJoin(command *spl.JoinCommand, scope Scope, location *time.Location) (*Join, error) {
+	if command == nil ||
+		(command.Search == nil && command.TimeModifiers.Earliest == "" && command.TimeModifiers.Latest == "") ||
+		len(command.Keys) == 0 || len(command.Keys) > spl.MaximumExplicitProjectionFields ||
+		len(command.Fields) == 0 || len(command.Fields) > spl.MaximumExplicitProjectionFields {
 		return nil, &Diagnostic{Code: "SPL_INVALID_QUERY", Message: "invalid join search, keys, or projection", Range: safeSPLNodeRange(command)}
 	}
 	if _, err := resolveIndexes(scope, &spl.Query{Search: command.Search, Range: command.Range}, nil); err != nil {
 		return nil, err
 	}
-	filter, err := convertExpression(command.Search)
+	window, filter, err := resolveSearchSource(command.Search, command.TimeModifiers, scope, location, command.Range, true)
 	if err != nil {
 		return nil, err
 	}
-	op := &Join{Filter: filter, Left: command.Left, Range: command.Range}
+	op := &Join{Filter: filter, Earliest: window.start, Latest: window.end, Left: command.Left, Range: command.Range}
 	for _, key := range command.Keys {
 		ref, err := ResolveField(key.Name, key.Range)
 		if err != nil {

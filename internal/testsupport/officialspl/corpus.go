@@ -218,9 +218,11 @@ func validateSource(path, command string, source Source) error {
 	wantPath := "/spl-search-reference/" + source.Release + "/search-commands/" + command
 	textPath := "/spl-search-reference/" + source.Release + "/evaluation-functions/text-functions"
 	conversionPath := "/spl-search-reference/" + source.Release + "/evaluation-functions/conversion-functions"
+	timeModifiersPath := "/spl-search-reference/" + source.Release + "/time-format-variables-and-modifiers/time-modifiers"
 	sourcePath := strings.TrimSuffix(parsed.Path, "/")
 	pathMatches := strings.HasSuffix(sourcePath, wantPath) ||
-		(command == "eval" && (strings.HasSuffix(sourcePath, conversionPath) || strings.HasSuffix(sourcePath, textPath)))
+		(command == "eval" && (strings.HasSuffix(sourcePath, conversionPath) || strings.HasSuffix(sourcePath, textPath))) ||
+		(command == "search" && strings.HasSuffix(sourcePath, timeModifiersPath))
 	if !pathMatches ||
 		parsed.RawQuery != "" || parsed.Fragment != "" {
 		return fmt.Errorf("%s.url path must identify the pinned %s reference and have no query or fragment", path, command)

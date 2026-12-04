@@ -606,6 +606,12 @@ func (analyzer *queryAnalyzer) visitOperator(operator Operator, depth int) error
 		if err := analyzer.addFields(operator.Outputs, depth+1); err != nil {
 			return err
 		}
+		if (!operator.Earliest.IsZero() || !operator.Latest.IsZero()) && !operator.Earliest.Before(operator.Latest) {
+			return errors.New("analyze logical query: join time range is invalid")
+		}
+		if operator.Filter == nil {
+			return nil
+		}
 		return analyzer.visitExpression(operator.Filter, depth+1)
 	case *Lookup:
 		return analyzer.visitLookup(operator, depth+1)
@@ -847,6 +853,11 @@ func (analyzer *queryAnalyzer) visitExpression(expression Expression, depth int)
 			return errors.New("analyze logical query: not expression is nil")
 		}
 		return analyzer.visitExpression(expression.Operand, depth+1)
+	case *TimeWindowExpression:
+		if expression == nil || !validSearchWindow(searchWindow{start: expression.Earliest, end: expression.Latest}) {
+			return errors.New("analyze logical query: search predicate time range is invalid")
+		}
+		return analyzer.addField(FieldRef{Name: "_time", Canonical: true}, depth+1)
 	case *TextExpression:
 		if expression == nil {
 			return errors.New("analyze logical query: text expression is nil")
