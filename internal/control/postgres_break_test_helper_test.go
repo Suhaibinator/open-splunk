@@ -322,6 +322,10 @@ func TestBreakHelperUnreachableServerFailsLoudly(t *testing.T) {
 	adminDSN := testsupport.PostgresAdminDSN(t)
 	wrongPassword := breakHelperRewriteDSN(t, adminDSN, func(parsed *url.URL) {
 		parsed.User = url.UserPassword(parsed.User.Username(), secret)
+		// A trust-authenticated server otherwise accepts even this invalid password.
+		query := parsed.Query()
+		query.Set("require_auth", "password,md5,scram-sha-256")
+		parsed.RawQuery = query.Encode()
 	})
 	missingDatabase := breakHelperRewriteDSN(t, adminDSN, func(parsed *url.URL) {
 		parsed.Path = "/open_splunk_break_helper_no_such_database"
