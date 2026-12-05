@@ -69,7 +69,8 @@ test("returnTo \"/%5Cevil.example/steal\" stays a path on this origin", async ({
   const dialogs = watchDialogs(page);
   await signOutFirst(page, `/signin/?returnTo=${encodeURIComponent("/%5Cevil.example/steal")}`);
   await signIn(page, "mona@open-splunk.test");
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/%5Cevil.example/steal");
+  // The App Router adds the configured trailing slash after sign-in.
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/%5Cevil.example/steal/");
   const landed = new URL(page.url());
   expect(landed.origin).toBe(new URL(baseURL ?? "http://127.0.0.1").origin);
   expect(landed.host).not.toContain("evil.example");
