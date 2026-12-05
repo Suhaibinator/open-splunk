@@ -59,6 +59,9 @@
 !migrations/README.md
 !migrations/clickhouse/
 !migrations/clickhouse/*.sql
+!migrations/postgres/
+!migrations/postgres/*.sql
+!migrations/postgres/README.md
 !migrations/sqlite/
 !migrations/sqlite/*.sql
 !proto/
