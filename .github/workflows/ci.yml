@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: "1.27.0"
+  GO_VERSION: "1.27.4"
   OPEN_SPLUNK_CLICKHOUSE_TEST_IMAGE: clickhouse/clickhouse-server:26.7.5.10-alpine@sha256:0a45b864c73322d4360dea1973ee9b77f29c51af1242ad2d47409908071fa56e
 
 concurrency:
@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -53,16 +53,16 @@ jobs:
       - name: Install protobuf generators
         run: make proto-tools
 
-      - name: Format, lint, and generate contracts
-        run: make proto
+      - name: Format, lint, and regenerate Go bindings
+        run: make proto-go
 
       - name: Verify generated code is current
         run: |
-          proto_changes="$(git status --porcelain --untracked-files=all -- proto gen)"
+          proto_changes="$(git status --porcelain --untracked-files=all -- proto gen/go)"
           if [[ -n "${proto_changes}" ]]; then
-            echo "::error::Generated protobuf code is stale. Run 'make proto' and commit the result."
-            git status --short -- proto gen
-            git diff -- proto gen
+            echo "::error::Generated Go protobuf code is stale. Run 'make proto-go' and commit the result."
+            git status --short -- proto gen/go
+            git diff -- proto gen/go
             exit 1
           fi
 
@@ -140,7 +140,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -149,7 +149,7 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
         with:
-          version: v2.13.1
+          version: v2.14.0
           # The inherited inventory is clean; enforce the complete Go tree on
           # every push rather than retaining a historical diff-only baseline.
           args: --timeout=10m --max-issues-per-linter=0 --max-same-issues=0
@@ -157,7 +157,7 @@ jobs:
   go-test:
     name: Go tests (${{ matrix.label }})
     runs-on: ubuntu-latest
-    # Core race shards have extra headroom for runner and storage variability.
+    # Twelve core shards spread migration-heavy package runs across the matrix.
     # Each package invocation remains bounded at 40 minutes.
     timeout-minutes: ${{ matrix.job_timeout_minutes }}
     # Race instrumentation and atomic coverage each retain a full-tree gate.
@@ -169,52 +169,76 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - label: race detector, non-catalog packages shard 1/8
+          - label: race detector, non-catalog packages shard 1/12
             mode: race-core
             shard_index: 0
-            shard_count: 8
+            shard_count: 12
             upload_coverage: false
             job_timeout_minutes: 60
-          - label: race detector, non-catalog packages shard 2/8
+          - label: race detector, non-catalog packages shard 2/12
             mode: race-core
             shard_index: 1
-            shard_count: 8
+            shard_count: 12
             upload_coverage: false
             job_timeout_minutes: 60
-          - label: race detector, non-catalog packages shard 3/8
+          - label: race detector, non-catalog packages shard 3/12
             mode: race-core
             shard_index: 2
-            shard_count: 8
+            shard_count: 12
             upload_coverage: false
             job_timeout_minutes: 60
-          - label: race detector, non-catalog packages shard 4/8
+          - label: race detector, non-catalog packages shard 4/12
             mode: race-core
             shard_index: 3
-            shard_count: 8
+            shard_count: 12
             upload_coverage: false
             job_timeout_minutes: 60
-          - label: race detector, non-catalog packages shard 5/8
+          - label: race detector, non-catalog packages shard 5/12
             mode: race-core
             shard_index: 4
-            shard_count: 8
+            shard_count: 12
             upload_coverage: false
             job_timeout_minutes: 60
-          - label: race detector, non-catalog packages shard 6/8
+          - label: race detector, non-catalog packages shard 6/12
             mode: race-core
             shard_index: 5
-            shard_count: 8
+            shard_count: 12
             upload_coverage: false
             job_timeout_minutes: 60
-          - label: race detector, non-catalog packages shard 7/8
+          - label: race detector, non-catalog packages shard 7/12
             mode: race-core
             shard_index: 6
-            shard_count: 8
+            shard_count: 12
             upload_coverage: false
             job_timeout_minutes: 60
-          - label: race detector, non-catalog packages shard 8/8
+          - label: race detector, non-catalog packages shard 8/12
             mode: race-core
             shard_index: 7
-            shard_count: 8
+            shard_count: 12
+            upload_coverage: false
+            job_timeout_minutes: 60
+          - label: race detector, non-catalog packages shard 9/12
+            mode: race-core
+            shard_index: 8
+            shard_count: 12
+            upload_coverage: false
+            job_timeout_minutes: 60
+          - label: race detector, non-catalog packages shard 10/12
+            mode: race-core
+            shard_index: 9
+            shard_count: 12
+            upload_coverage: false
+            job_timeout_minutes: 60
+          - label: race detector, non-catalog packages shard 11/12
+            mode: race-core
+            shard_index: 10
+            shard_count: 12
+            upload_coverage: false
+            job_timeout_minutes: 60
+          - label: race detector, non-catalog packages shard 12/12
+            mode: race-core
+            shard_index: 11
+            shard_count: 12
             upload_coverage: false
             job_timeout_minutes: 60
           - label: race detector, knowledge catalog shard 1/4
@@ -250,7 +274,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -385,7 +409,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -477,7 +501,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -490,8 +514,8 @@ jobs:
         env:
           OPEN_SPLUNK_CLICKHOUSE_INTEGRATION: "1"
         run: >-
-          go test ./internal/queryexec ./internal/searchinspection ./internal/server
-          -run '^(TestGradeThis(Corpus|InspectionService)AgainstClickHouse|TestSearchInspectionRouteGradeThisAgainstClickHouse)$'
+          go test ./internal/clickhouse ./internal/queryexec ./internal/searchinspection ./internal/server
+          -run '^(TestSanitizerJoinAgainstClickHouse|TestGradeThis(Corpus|InspectionService)AgainstClickHouse|TestSearchInspectionRouteGradeThisAgainstClickHouse)$'
           -count=1
           -timeout=6m
           -p=1
@@ -506,7 +530,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -552,7 +576,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -771,7 +795,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -827,7 +851,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -951,7 +975,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -1053,10 +1077,10 @@ jobs:
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$OPEN_SPLUNK_SERVER_IMAGE")" = "linux/arm64"
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$OPEN_SPLUNK_COLLECTOR_IMAGE")" = "linux/arm64"
 
-          # Local image IDs digest the runtime config; the ordered RootFS diff IDs
-          # independently cover canonical filesystem content without attestations.
-          server_config_digest="$(docker image inspect --format '{{.Id}}' "$OPEN_SPLUNK_SERVER_IMAGE")"
-          collector_config_digest="$(docker image inspect --format '{{.Id}}' "$OPEN_SPLUNK_COLLECTOR_IMAGE")"
+          # Export the actual platform config: containerd image IDs may digest an
+          # index containing per-build attestations. Keep the independent layer check.
+          server_config_digest="$(node scripts/oci-runtime-config-digest.mjs linux/arm64 "$OPEN_SPLUNK_SERVER_IMAGE")"
+          collector_config_digest="$(node scripts/oci-runtime-config-digest.mjs linux/arm64 "$OPEN_SPLUNK_COLLECTOR_IMAGE")"
           server_layer_digests="$(docker image inspect --format '{{json .RootFS.Layers}}' "$OPEN_SPLUNK_SERVER_IMAGE")"
           collector_layer_digests="$(docker image inspect --format '{{json .RootFS.Layers}}' "$OPEN_SPLUNK_COLLECTOR_IMAGE")"
 
@@ -1079,9 +1103,9 @@ jobs:
           OPEN_SPLUNK_OCI_NO_CACHE=1 \
             make oci
           test "$server_config_digest" = \
-            "$(docker image inspect --format '{{.Id}}' "$reproducible_server_image")"
+            "$(node scripts/oci-runtime-config-digest.mjs linux/arm64 "$reproducible_server_image")"
           test "$collector_config_digest" = \
-            "$(docker image inspect --format '{{.Id}}' "$reproducible_collector_image")"
+            "$(node scripts/oci-runtime-config-digest.mjs linux/arm64 "$reproducible_collector_image")"
           test "$server_layer_digests" = \
             "$(docker image inspect --format '{{json .RootFS.Layers}}' "$reproducible_server_image")"
           test "$collector_layer_digests" = \
@@ -1129,7 +1153,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
@@ -1249,7 +1273,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
@@ -1263,7 +1287,7 @@ jobs:
           node-version-file: .node-version
 
       - name: Sign in to GHCR
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

@@ -43,6 +43,7 @@ type Range struct {
 	intent   Intent
 	earliest time.Time
 	latest   time.Time
+	anchor   time.Time
 	valid    bool
 }
 
@@ -54,6 +55,10 @@ func (resolved Range) Earliest() time.Time { return resolved.earliest }
 
 // Latest returns the exclusive UTC boundary.
 func (resolved Range) Latest() time.Time { return resolved.latest }
+
+// Anchor returns the dispatch instant used to resolve the picker expressions.
+// NewAbsoluteRange leaves it zero so callers can use their dispatch instant.
+func (resolved Range) Anchor() time.Time { return resolved.anchor }
 
 // Valid reports whether the range was produced by this package's checked
 // constructors. The zero value is invalid.
@@ -83,7 +88,7 @@ func Resolve(earliest, latest string, timezone *string, now time.Time) (Range, e
 	if err != nil {
 		return Range{}, err
 	}
-	return newRange(intent, resolvedEarliest, resolvedLatest)
+	return newRange(intent, resolvedEarliest, resolvedLatest, anchor)
 }
 
 // NewAbsoluteRange creates a checked UTC range for trusted callers that
@@ -97,17 +102,17 @@ func NewAbsoluteRange(earliest, latest time.Time) (Range, error) {
 		Latest:   resolvedLatest.Format(time.RFC3339Nano),
 		Timezone: "UTC",
 	}
-	return newRange(intent, resolvedEarliest, resolvedLatest)
+	return newRange(intent, resolvedEarliest, resolvedLatest, time.Time{})
 }
 
-func newRange(intent Intent, earliest, latest time.Time) (Range, error) {
+func newRange(intent Intent, earliest, latest, anchor time.Time) (Range, error) {
 	if !clickhouse.SupportsSearchTimeRange(earliest, latest) {
 		return Range{}, errors.New("time range is outside the supported ClickHouse DateTime64 range")
 	}
 	if !earliest.Before(latest) {
 		return Range{}, errors.New("earliest must be before latest")
 	}
-	return Range{intent: intent, earliest: earliest, latest: latest, valid: true}, nil
+	return Range{intent: intent, earliest: earliest, latest: latest, anchor: anchor, valid: true}, nil
 }
 
 // ValidateIntent verifies that intent is already canonical and uses only the

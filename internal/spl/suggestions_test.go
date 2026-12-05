@@ -406,6 +406,40 @@ func TestAnalyzeSuggestionContextIncompleteGrammar(t *testing.T) {
 	}
 }
 
+func TestSuggestSourceTimeModifiers(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		source    string
+		insertion string
+	}{
+		{"index=main ear", "earliest=-1h"},
+		{"| search index=main ear", "earliest=-1h"},
+		{"index=main earliest=-1h lat", "latest=now"},
+		{"index=main lat", ""},
+		{"index=main | search ear", ""},
+		{"index=main NOT ear", ""},
+	} {
+		t.Run(test.source, func(t *testing.T) {
+			t.Parallel()
+			result := Suggest(test.source, len(test.source), 20)
+			if result.Diagnostic != nil {
+				t.Fatal(result.Diagnostic)
+			}
+			for _, item := range result.Suggestions {
+				if item.Kind == SuggestionKindKeyword && (item.Label == "earliest=" || item.Label == "latest=") {
+					if item.Insertion != test.insertion {
+						t.Fatalf("time modifier insertion = %q, want %q", item.Insertion, test.insertion)
+					}
+					return
+				}
+			}
+			if test.insertion != "" {
+				t.Fatalf("missing time modifier insertion %q", test.insertion)
+			}
+		})
+	}
+}
+
 func TestAnalyzeSuggestionContextAuthoredOperatorsReplaceOnlyTheActiveFragment(t *testing.T) {
 	t.Parallel()
 
@@ -1154,7 +1188,7 @@ func TestCompletionCatalogCoversSupportedFixedCommandsAndFunctions(t *testing.T)
 
 	wantCommands := []string{
 		"search", "where", "eval", "rename", "fields", "table", "sort",
-		"dedup", "rex", "spath", "lookup", "bin", "bucket", "head", "tail", "regex",
+		"dedup", "rex", "spath", "join", "lookup", "bin", "bucket", "head", "tail", "regex",
 		"reverse", "accum", "strcat", "addinfo", "fillnull", "addtotals", "delta",
 		"makemv", "mvexpand", "nomv", "stats", "eventstats", "streamstats", "top", "rare",
 		"timechart", "chart",
@@ -1216,7 +1250,7 @@ func TestCompletionCatalogCoversSupportedFixedCommandsAndFunctions(t *testing.T)
 		"c", "dc", "distinct_count", "estdc", "estdc_error", "values", "list", "min", "max",
 		"median", "mode", "first", "last", "earliest", "latest", "earliest_time",
 		"latest_time", "rate", "sum", "avg", "mean", "range", "sumsq", "stdev",
-		"stdevp", "var", "varp", "if", "case", "in", "now", "strftime",
+		"stdevp", "var", "varp", "if", "case", "in", "true", "false", "now", "strftime",
 		"strptime", "relative_time", "tonumber", "tostring", "replace", "isnull",
 		"isnotnull", "coalesce", "lower", "upper", "len", "length", "round",
 		"ceil", "ceiling", "floor", "mvcount", "mvsort", "split", "mvappend",

@@ -63,10 +63,15 @@ func (c Compiler) compileWithFinalizerContext(
 	if err != nil {
 		return CompiledQuery{}, err
 	}
+	join, err := findJoin(query.Operators)
+	if err != nil {
+		return CompiledQuery{}, err
+	}
 	fragment, state, args, err := compileScan(
 		database,
 		table,
 		scan,
+		join,
 		query.SearchStart,
 		query.SearchTimezone,
 	)
@@ -99,6 +104,7 @@ func (c Compiler) compileWithFinalizerContext(
 	relation = knowledge.relation
 	state = knowledge.state
 	args = knowledge.args
+	relation, state, args = prepareJoinSource(scan, join, relation, state, args)
 
 	aliasSequence := 0
 	lookupStageIndex := 0
@@ -254,6 +260,11 @@ func (c Compiler) compileWithFinalizerContext(
 			relation = relation.selectFrom(filterSQL, operator.Range)
 			args = append(args, predicateArgs...)
 			state = nextState
+		case *plan.Join:
+			relation, state, args, err = compileJoin(relation, state, knowledge, args, scan, operator)
+			if err != nil {
+				return CompiledQuery{}, err
+			}
 		case *plan.RegexFilter:
 			predicate, predicateArgs, compileErr := compileRegexFilter(operator, state)
 			if compileErr != nil {

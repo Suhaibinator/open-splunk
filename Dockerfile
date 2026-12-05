@@ -18,14 +18,16 @@ COPY docs ./docs
 COPY configs/examples ./configs/examples
 COPY deploy ./deploy
 COPY gen/go/README.md ./gen/go/README.md
-COPY gen/ts ./gen/ts
+COPY gen/ts/README.md ./gen/ts/README.md
 COPY integration/README.md ./integration/README.md
 COPY internal/hec/testdata/compatibility/README.md ./internal/hec/testdata/compatibility/README.md
 COPY internal/spl/completion_catalog.json ./internal/spl/completion_catalog.json
 COPY lib ./lib
 COPY migrations/README.md ./migrations/README.md
 COPY public ./public
-COPY scripts/README.md scripts/build-ui.mjs scripts/build-ui-output.mjs scripts/build-help.mjs ./scripts/
+COPY proto ./proto
+COPY buf.yaml buf.gen.ts.yaml ./
+COPY scripts/README.md scripts/build-ui.mjs scripts/build-ui-output.mjs scripts/build-help.mjs scripts/compile-protos.sh ./scripts/
 COPY next-env.d.ts next.config.ts tsconfig.json ./
 RUN env \
       CI=1 \
@@ -42,7 +44,7 @@ RUN env \
       TZ=UTC \
       npm run build
 
-FROM --platform=${BUILDPLATFORM} golang:1.27.0-alpine3.23@sha256:3747dcba41c8b0db3211fda4db61638b980e17ac5bb3c94460a975a9cfe19395 AS binaries
+FROM --platform=${BUILDPLATFORM} golang:1.27.4-alpine3.23@sha256:146e3b9c7c1e2ec3d3f5348c8a686151a75e1976e50efac9fc022ebe446a9a82 AS binaries
 ARG TARGETOS
 ARG TARGETARCH
 ARG OPEN_SPLUNK_EXPECTED_TARGETOS

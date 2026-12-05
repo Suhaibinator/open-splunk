@@ -27,6 +27,10 @@ type ExecutionSnapshot struct {
 	EffectiveIndexes []string
 	Earliest         time.Time
 	Latest           time.Time
+	// Picker bounds and the dispatch anchor reproduce scope-local time windows.
+	PickerEarliest   time.Time
+	PickerLatest     time.Time
+	TimeWindowAnchor time.Time
 	SearchStart      time.Time
 	SearchTimezone   string
 	IndexTimeCutoff  time.Time
@@ -268,6 +272,9 @@ func (snapshot ExecutionSnapshot) Equal(other ExecutionSnapshot) bool {
 		slices.Equal(snapshot.EffectiveIndexes, other.EffectiveIndexes) &&
 		snapshot.Earliest.Equal(other.Earliest) &&
 		snapshot.Latest.Equal(other.Latest) &&
+		snapshot.PickerEarliest.Equal(other.PickerEarliest) &&
+		snapshot.PickerLatest.Equal(other.PickerLatest) &&
+		snapshot.TimeWindowAnchor.Equal(other.TimeWindowAnchor) &&
 		snapshot.SearchStart.Equal(other.SearchStart) &&
 		snapshot.SearchTimezone == other.SearchTimezone &&
 		snapshot.IndexTimeCutoff.Equal(other.IndexTimeCutoff) &&
@@ -350,6 +357,9 @@ func (manager *Manager) executionSnapshotLocked(
 		EffectiveIndexes:       cloneStrings(entry.job.EffectiveIndexes),
 		Earliest:               entry.job.Earliest,
 		Latest:                 entry.job.Latest,
+		PickerEarliest:         entry.job.PickerEarliest,
+		PickerLatest:           entry.job.PickerLatest,
+		TimeWindowAnchor:       entry.job.TimeWindowAnchor,
 		SearchStart:            entry.job.CreatedAt,
 		SearchTimezone:         strings.Clone(entry.job.TimeRange.Timezone),
 		IndexTimeCutoff:        entry.job.IndexTimeCutoff,

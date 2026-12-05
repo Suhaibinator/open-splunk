@@ -152,12 +152,52 @@ The semantic rule inventory is:
 
 ## Time and base search
 
-Job creation requires earliest and latest time intent. Accepted endpoints are
-strict RFC 3339 with an explicit offset, `now`, negative integer
+The request time range supplies the picker or API defaults for the base search
+and any `join` subsearch. Accepted request endpoints are strict RFC 3339
+with an explicit offset, `now`, negative integer
 `s|m|h|d` offsets, `@d`, `-Nd@d`, and earliest-only `0` for the backend
-minimum. Both endpoints resolve from one clock capture and form `[earliest,
-latest)`. Calendar-day operations use the effective IANA timezone; elapsed
+minimum.
+
+Use `earliest=` and `latest=` in the base search to override the request
+range for that source. The base search can start with a search expression,
+`search`, or `| search`. A `join` subsearch can specify its own range.
+When either source omits inline time modifiers, it uses the request range.
+For example, the base search below reads the last hour while the right side
+reads the last day.
+
+```spl
+index=main earliest=-1h latest=now
+| join trace_id [ search index=main earliest=-1d latest=now | fields trace_id, status ]
+```
+
+`earliest` includes the boundary and `latest` excludes it. The comparisons
+`earliest>=` and `latest<` have the same meaning as the respective
+assignments. An omitted `latest` defaults to `now`. Each conjunction may
+specify one of each bound, and `latest` requires `earliest` in its
+conjunction. Parentheses and OR allow separate windows, for example
+`index=main ((earliest=-2d@d latest=-1d@d) OR (earliest=@d latest=now))`.
+An OR branch without its own window uses the enclosing source range. The
+job time range spans the combined windows, and events in the gaps are
+excluded from the results.
+Time modifiers under `NOT` or in later pipeline stages are rejected.
+
+Inline endpoints accept `now` or `now()`, signed relative offsets
+such as `-30m` or `-h`, snaps such as `@d` and `@w1`, and offset
+combinations such as `-1d@d+2h` and `-7d+5h`. Relative units include
+seconds, minutes, hours, days, weeks, months, quarters, and years.
+Absolute endpoints accept Unix seconds with up to nine fractional digits,
+RFC 3339 with an explicit offset, and local timestamps in
+`MM/DD/YYYY:HH:MM:SS` format, such as `"11/15/2022:20:00:00"`.
+Month and day can each use one or two digits.
+`earliest=0` selects the backend minimum.
+
+All endpoints resolve from one search-start clock capture. Civil timestamps
+and calendar operations use the effective IANA search timezone, where elapsed
 hours and calendar days can differ across daylight-saving transitions.
+To narrow a main search with inline bounds, edit the modifiers in the
+search editor.
+The fixed data in the standalone demo does not apply inline time modifiers.
+See the [Splunk Enterprise time-modifier reference](https://help.splunk.com/en/splunk-enterprise/search/spl-search-reference/10.6/time-format-variables-and-modifiers/time-modifiers).
 
 `bin`/`bucket` retain their existing time discretization. `timechart` supports
 exact subsecond and elapsed spans plus positive-magnitude civil day, week,
@@ -200,8 +240,9 @@ search equality: numeric text such as `1`, `1.0`, and `01` can compare equally t
 the number `1`. Quoted string equality remains a string comparison.
 
 `CASE()` and `TERM()` search directives fail with
-`SPL_UNSUPPORTED_SEARCH_DIRECTIVE`. Inline time modifiers fail with
-`SPL_UNSUPPORTED_SEARCH_TIME_MODIFIER`; use the request time-range controls.
+`SPL_UNSUPPORTED_SEARCH_DIRECTIVE`. The legacy modifiers `starttime`, `endtime`,
+and `timeformat` and the index-time modifiers `_index_earliest` and
+`_index_latest` fail with `SPL_UNSUPPORTED_SEARCH_TIME_MODIFIER`.
 These diagnostics prevent supported-looking syntax from silently becoming
 ordinary event-field filters or raw terms.
 
@@ -222,8 +263,9 @@ lineage do not use that optimization.
 `where` and conditional predicates use explicit Boolean operators with
 precedence `NOT`, `AND`, then `OR`. Quoted text is a literal and bare names are
 fields. Supported scalar functions include `isnull`, `isnotnull`, `replace`,
-`tonumber`, `if`, `coalesce`, `nullif`, `case`, period concatenation, `lower`,
-`upper`, `trim`/`ltrim`/`rtrim`, `urldecode`, `md5`/`sha1`/`sha256`/`sha512`,
+`tonumber`, `if`, `coalesce`, `nullif`, `case`, `true`, `false`, period
+concatenation, `lower`, `upper`, `trim`/`ltrim`/`rtrim`, `urldecode`,
+`md5`/`sha1`/`sha256`/`sha512`,
 `len`/`length`, `substr`, `tostring`, `typeof`, `round`, `ceil`/`ceiling`,
 `floor`, `abs`, `sqrt`, `exp`, `ln`, `log`, `pow`, `pi`, `cidrmatch`,
 `mvcount`, `mvsort`, `split`, `mvappend`, `mvdedup`, `mvindex`, `mvjoin`,
@@ -231,6 +273,13 @@ fields. Supported scalar functions include `isnull`, `isnotnull`, `replace`,
 `strptime`.
 
 The scalar function pack follows these contracts:
+
+- `true()` and `false()` take no arguments and return Boolean constants. Use
+  `true()` as the final `case` predicate to supply a fallback, for example
+  `case(match(sql, "FOR UPDATE"), "row lock", true(), substr(sql, 1, 80))`.
+  They also work in `if`, `where`, and `count(eval(...))` predicates. Like
+  other Boolean-returning functions, consume them in a predicate or an explicit
+  conversion such as `tostring(true())`, rather than assigning them directly.
 
 - `SPL-REPLACE-PATH-001`: `replace` supports consuming RE2 patterns and
   `/BODY(?=/|$)` path-boundary lookahead. `BODY` must always consume text,
@@ -375,6 +424,7 @@ The cumulative command surface is:
 | `makemv` | literal-delimiter String splitting (`SPL-MAKEMV-001`) |
 | `mvexpand` | bounded ordered native-list expansion (`SPL-MVEXPAND-001`) |
 | `nomv` | newline-separated display without changing the typed list (`SPL-NOMV-001`) |
+| `join` | match a projected subsearch on explicit string keys |
 | `lookup` | immutable exact CSV enrichment (`SPL-LOOKUP-SYNTAX-001`) |
 
 Command fields are exact and case-sensitive. The `__os_` namespace is private;
@@ -533,6 +583,27 @@ generated-SQL, memory, and result limits. Automatic lookups run after
 calculated fields and before the base predicate; they are deterministic and
 cannot depend on another lookup.
 
+### Joining a filtered event search
+
+```spl
+| fields trace_id
+| join type=left trace_id
+    [ search level=error | fields trace_id, error, stage ]
+| stats count BY error, stage
+```
+
+One `join` per search can read the same authorized event snapshot as the
+main pipeline. Supply one or more space-separated, case-sensitive string
+keys. End the bracketed base search with `fields` or `table`, listing every
+key and the fields to import. The join imports only explicitly listed
+fields. A present right-side field replaces its left-side counterpart.
+
+The default `type=inner` keeps matching rows. Both `type=left` and
+`type=outer` preserve unmatched left rows. Missing and null keys have no
+match. The subsearch considers its newest 50,000 events in the established
+event order, then takes the first match for each key (`max=1`).
+See the [Splunk join reference](https://help.splunk.com/en/splunk-enterprise/search/spl-search-reference/10.6/search-commands/join).
+
 ## Diagnostics, security, and unsupported surface
 
 Diagnostics use half-open UTF-8 byte ranges over authored source and stable
@@ -542,7 +613,7 @@ execution/unsupported-value categories. Generated SQL, arguments, raw backend
 errors, event values, and private definitions are never public diagnostic
 text.
 
-Subsearches, joins, generating commands, external calls, mutation commands,
+Other subsearch forms, key autodetection, multiple matches per left row, generating commands, external calls, mutation commands,
 unbounded row generation, `inputlookup`, `outputlookup`, mutable/external URL
 or scripted lookups, fuzzy/CIDR/temporal lookup matching, multivalue lookup
 keys, automatic lookup chaining, and arbitrary Splunk configuration execution

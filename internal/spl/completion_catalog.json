@@ -5,7 +5,7 @@
       "insertion": "search level=\"ERROR\"",
       "detail": "Filter events or transformed rows.",
       "syntax": "search <search-expression>",
-      "documentation": "Filters events, or the rows of a transformed result, with the base-search predicate grammar: bare terms, field=value comparisons, wildcards, AND, OR, NOT and parenthesised groups. The text before the first pipe is an implicit search stage."
+      "documentation": "Filters events, or the rows of a transformed result, with bare terms, field=value comparisons, wildcards, AND, OR, NOT and parenthesised groups. Base searches also accept earliest= and latest= to override the picker for that event source. A join subsearch uses its own modifiers or falls back to the picker."
     },
     {
       "name": "where",
@@ -69,6 +69,13 @@
       "detail": "Extract one typed scalar from an explicit JSON path.",
       "syntax": "spath [input=<field>] [output=<field>] path=<json.path>",
       "documentation": "Extracts one typed value from a JSON document at an explicit dotted path such as response.status. input names the JSON field and output the destination field."
+    },
+    {
+      "name": "join",
+      "insertion": "join type=left trace_id [ search level=error | fields trace_id, message ]",
+      "detail": "Join events to the first matching row of a projected subsearch.",
+      "syntax": "join [type=inner|left|outer] [max=1] <keys> [ search <predicate> | fields <keys>, <outputs> ]",
+      "documentation": "Matches exact string keys. A left or outer join keeps unmatched rows. The subsearch can use fields or table to select the keys and the values to bring into the main search."
     },
     {
       "name": "lookup",
@@ -500,6 +507,20 @@
       "highlight_requires_call": true
     },
     {
+      "name": "true",
+      "insertion": "true()",
+      "detail": "Return Boolean true; use as the final case predicate for a fallback.",
+      "class": "scalar",
+      "highlight_requires_call": true
+    },
+    {
+      "name": "false",
+      "insertion": "false()",
+      "detail": "Return Boolean false in a predicate or Boolean conversion.",
+      "class": "scalar",
+      "highlight_requires_call": true
+    },
+    {
       "name": "now",
       "insertion": "now()",
       "detail": "Return the fixed search-start Unix second.",
@@ -837,6 +858,18 @@
     }
   ],
   "keywords": [
+    {
+      "name": "earliest=",
+      "insertion": "earliest=-1h",
+      "detail": "Set the inclusive start of the event source's time range.",
+      "highlight": false
+    },
+    {
+      "name": "latest=",
+      "insertion": "latest=now",
+      "detail": "Set the exclusive end of a range that has an earliest modifier.",
+      "highlight": false
+    },
     {
       "name": "AND",
       "insertion": "AND ",

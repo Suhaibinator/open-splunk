@@ -429,6 +429,7 @@ func buildPrefixPlan(
 		Earliest:                snapshot.TimeRange.Earliest(),
 		Latest:                  snapshot.TimeRange.Latest(),
 		SearchStart:             snapshot.SearchStart,
+		TimeWindowAnchor:        snapshot.TimeRange.Anchor(),
 		SearchTimezone:          strings.Clone(intent.Timezone),
 		IndexTimeCutoff:         snapshot.IndexTimeCutoff,
 		VisibilityCutoff:        &visibilityCutoff,

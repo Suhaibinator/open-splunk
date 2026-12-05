@@ -5,9 +5,18 @@ import {
   applyDiagnosticFix,
   completionContextAt,
   getQueryDiagnostic,
+  hasBaseSearchTimeModifier,
   isCursorInQuotedValue,
   utf16OffsetsForUtf8ByteOffsets,
 } from "./spl-editor";
+
+test("timeline zoom detects time modifiers on the main event source", () => {
+  assert.equal(hasBaseSearchTimeModifier("index=main (earliest>=-1h latest<now)"), true);
+  assert.equal(hasBaseSearchTimeModifier(" | search Earliest = -1h | table _time"), true);
+  assert.equal(hasBaseSearchTimeModifier('index=main message="tag earliest=-1h | search latest=now"'), false);
+  assert.equal(hasBaseSearchTimeModifier("index=main | join trace_id [search earliest=-1h | fields trace_id]"), false);
+  assert.equal(hasBaseSearchTimeModifier("index=main | eval earliest=0"), false);
+});
 
 test("editor diagnoses and repairs unclosed single-quoted fields", () => {
   const source = `index=main\n| eval 'HTTP Status=1`;
@@ -139,4 +148,12 @@ test("closed and nested membership expressions do not reuse candidate context", 
   ]) {
     assert.notEqual(completionContextAt(source, source.length)?.stage, "value");
   }
+});
+
+test("the editor accepts a multiline trace join followed by statistics", () => {
+  const query = `| fields trace_id
+| join type=left trace_id
+  [ search index=gradethis message="request rejected by sanitizer" | fields trace_id, stage, error, verification_code_length, min_code_length, max_code_length ]
+| stats count BY error, verification_code_length, min_code_length, max_code_length`;
+  assert.equal(getQueryDiagnostic(query), null);
 });

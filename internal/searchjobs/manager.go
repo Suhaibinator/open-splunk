@@ -782,7 +782,17 @@ func (manager *Manager) create(
 	ctx context.Context,
 	request CreateRequest,
 	intent *requestidempotency.Intent,
-) (Job, error) {
+) (job Job, resultErr error) {
+	stage := "validation"
+	defer func() {
+		if errors.Is(resultErr, ErrCapacity) || errors.Is(resultErr, ErrClosed) ||
+			errors.Is(resultErr, ErrStorageUnavailable) || errors.Is(resultErr, ErrJournalUnavailable) ||
+			errors.Is(resultErr, ErrKnowledgeUnavailable) || errors.Is(resultErr, ErrQueueFull) {
+			if _, ok := errors.AsType[*AdmissionError](resultErr); !ok {
+				resultErr = &AdmissionError{Stage: stage, Err: resultErr}
+			}
+		}
+	}()
 	if ctx == nil {
 		return Job{}, errors.New("create search job: context is nil")
 	}
@@ -801,6 +811,7 @@ func (manager *Manager) create(
 	if request.RetentionLifetime > 0 {
 		admittedLimits.ResultRetention = request.RetentionLifetime
 	}
+	stage = "job_capacity"
 	if err := manager.beginOperation(); err != nil {
 		return Job{}, err
 	}
@@ -812,7 +823,9 @@ func (manager *Manager) create(
 	if manager.ctx.Err() != nil {
 		return Job{}, ErrClosed
 	}
-	if err := manager.rejectUnavailableAuthoredLookupAdmission(ctx, request); err != nil {
+	stage = "knowledge"
+	parsed, err := manager.parseInitialAdmission(ctx, request)
+	if err != nil {
 		return Job{}, err
 	}
 	var id string
@@ -874,6 +887,7 @@ func (manager *Manager) create(
 			return Job{}, err
 		}
 	}
+	stage = "metadata_capacity"
 	metadataBytes, err := retainedNormalizedJobMetadataReservation(id, request)
 	if err != nil || metadataBytes > manager.maxMetadataBytes {
 		return Job{}, ErrCapacity
@@ -903,6 +917,21 @@ func (manager *Manager) create(
 	jobContext, cancel := context.WithCancel(manager.ctx)
 	sourceSPL := strings.Clone(request.SPL)
 	timeIntent := request.TimeRange.Intent()
+	pickerEarliest, pickerLatest := request.TimeRange.Earliest(), request.TimeRange.Latest()
+	windowAnchor := request.TimeRange.Anchor()
+	earliest, latest := pickerEarliest, pickerLatest
+	if prepared != nil {
+		earliest, latest = prepared.earliest, prepared.latest
+	} else if parsed != nil {
+		// Keep planning diagnostics asynchronous on legacy admission.
+		resolvedEarliest, resolvedLatest, resolveErr := plan.ResolveSearchTimeRange(parsed, plan.Scope{
+			Earliest: pickerEarliest, Latest: pickerLatest,
+			SearchStart: now, TimeWindowAnchor: windowAnchor, SearchTimezone: timeIntent.Timezone,
+		})
+		if resolveErr == nil {
+			earliest, latest = resolvedEarliest, resolvedLatest
+		}
+	}
 	entry := &jobEntry{
 		job: Job{
 			ID:                id,
@@ -915,8 +944,11 @@ func (manager *Manager) create(
 			TimeRange:         timeIntent,
 			AppID:             request.AppID,
 			Source:            request.Source,
-			Earliest:          request.TimeRange.Earliest(),
-			Latest:            request.TimeRange.Latest(),
+			Earliest:          earliest,
+			Latest:            latest,
+			PickerEarliest:    pickerEarliest,
+			PickerLatest:      pickerLatest,
+			TimeWindowAnchor:  windowAnchor,
 			IndexTimeCutoff:   now,
 			VisibilityCutoff:  visibilityCutoff,
 			State:             StateQueued,
@@ -941,6 +973,7 @@ func (manager *Manager) create(
 	}
 	created := cloneJob(entry.job)
 	journalAdmitted := false
+	stage = "journal"
 	if manager.journal != nil {
 		if err := manager.admitJournal(ctx, created, intent); err != nil {
 			cancel()
@@ -959,6 +992,7 @@ func (manager *Manager) create(
 		}
 	}()
 
+	stage = "publish"
 	manager.mu.Lock()
 	if manager.closed {
 		manager.mu.Unlock()
@@ -1010,23 +1044,26 @@ func (manager *Manager) captureVisibility(ctx context.Context) (uint64, error) {
 	case manager.snapshotGate <- struct{}{}:
 		defer func() { <-manager.snapshotGate }()
 	case <-snapshotContext.Done():
-		return 0, manager.snapshotAdmissionError(ctx)
+		return 0, manager.snapshotAdmissionError(ctx, snapshotContext.Err())
 	}
 	visibilityCutoff, err := manager.snapshotter.VisibilityCutoff(snapshotContext)
 	if err != nil || snapshotContext.Err() != nil {
-		return 0, manager.snapshotAdmissionError(ctx)
+		if err == nil {
+			err = snapshotContext.Err()
+		}
+		return 0, manager.snapshotAdmissionError(ctx, err)
 	}
 	return visibilityCutoff, nil
 }
 
-func (manager *Manager) snapshotAdmissionError(callerContext context.Context) error {
+func (manager *Manager) snapshotAdmissionError(callerContext context.Context, cause error) error {
 	if err := callerContext.Err(); err != nil {
 		return err
 	}
 	if manager.ctx.Err() != nil {
 		return ErrClosed
 	}
-	return fmt.Errorf("capture search visibility: %w", ErrStorageUnavailable)
+	return &AdmissionError{Stage: "visibility_snapshot", Err: ErrStorageUnavailable, Cause: cause}
 }
 
 func (manager *Manager) beginOperation() error {
@@ -1188,7 +1225,7 @@ func (manager *Manager) admitJournal(
 		errors.Is(err, requestidempotency.ErrCorrupt) {
 		return err
 	}
-	return fmt.Errorf("create search job: %w", ErrJournalUnavailable)
+	return &AdmissionError{Stage: "journal", Err: ErrJournalUnavailable, Cause: err}
 }
 
 func (manager *Manager) finalizeJournal(job Job) {
@@ -2020,8 +2057,9 @@ func (manager *Manager) run(entry *jobEntry) {
 		AuthorizedIndexes: cloneStrings(entry.authorizedIndexes),
 		RequestedIndexes:  cloneStrings(entry.job.RequestedIndexes),
 		SearchJobID:       entry.job.ID,
-		Earliest:          entry.job.Earliest,
-		Latest:            entry.job.Latest,
+		Earliest:          entry.job.PickerEarliest,
+		Latest:            entry.job.PickerLatest,
+		TimeWindowAnchor:  entry.job.TimeWindowAnchor,
 		SearchStart:       entry.job.CreatedAt,
 		SearchTimezone:    entry.job.TimeRange.Timezone,
 		IndexTimeCutoff:   entry.job.IndexTimeCutoff,

@@ -180,7 +180,7 @@ func convertStatsGroupFields(
 			}
 		}
 		seen[field.Name] = struct{}{}
-		resolved, err := resolveStatsInputField(field.Name, field.Range, field.Quoted)
+		resolved, err := resolveAuthoredField(field.Name, field.Range, field.Quoted)
 		if err != nil {
 			return nil, err
 		}
@@ -297,6 +297,11 @@ func positiveIndexReferences(
 			// addinfo has fixed outputs and never rewrites physical index scope.
 		case *spl.SpathCommand:
 			if command != nil && command.Output == "index" {
+				return references
+			}
+		case *spl.JoinCommand:
+			if command != nil && slices.ContainsFunc(command.Fields, func(f spl.ExactCommandField) bool { return f.Name == "index" }) &&
+				!slices.ContainsFunc(command.Keys, func(f spl.ExactCommandField) bool { return f.Name == "index" }) {
 				return references
 			}
 		case *spl.LookupCommand:

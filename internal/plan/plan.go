@@ -616,6 +616,15 @@ type NotExpression struct {
 func (*NotExpression) expression()              {}
 func (e *NotExpression) SourceRange() spl.Range { return e.Range }
 
+// TimeWindowExpression filters immutable event timestamps in a source search.
+type TimeWindowExpression struct {
+	Earliest, Latest time.Time
+	Range            spl.Range
+}
+
+func (*TimeWindowExpression) expression()              {}
+func (e *TimeWindowExpression) SourceRange() spl.Range { return e.Range }
+
 // TextExpression searches the canonical raw representation.
 type TextExpression struct {
 	Value    string
@@ -824,6 +833,8 @@ const (
 	ScalarFunctionSHA512
 	ScalarFunctionTypeOf
 	ScalarFunctionCIDRMatch
+	ScalarFunctionTrue
+	ScalarFunctionFalse
 	ScalarFunctionCount
 )
 
@@ -832,7 +843,7 @@ const (
 func (function ScalarFunction) ReturnsBoolean() bool {
 	switch function {
 	case ScalarFunctionIsNull, ScalarFunctionIsNotNull, ScalarFunctionMatch,
-		ScalarFunctionLike, ScalarFunctionCIDRMatch:
+		ScalarFunctionLike, ScalarFunctionCIDRMatch, ScalarFunctionTrue, ScalarFunctionFalse:
 		return true
 	default:
 		return false

@@ -57,6 +57,21 @@ const VALUE_FRAGMENT = /([A-Za-z_][\w.]*)\s*(?:!=|<=|>=|=|<|>)\s*([\w.-]*)$/u;
 // A bare word after whitespace, an opening bracket, a comma or a sort sign.
 const TERM_FRAGMENT = /(?:^|[\s(,+-])([A-Za-z_][\w.]*)$/u;
 
+/** A source time modifier makes narrowing the picker insufficient for timeline zoom. */
+export function hasBaseSearchTimeModifier(spl: string): boolean {
+  const { pipes, quotes } = scanSplStructure(spl);
+  const firstPipe = pipes[0] ?? spl.length;
+  const leadingSearch = spl.slice(0, firstPipe).trim() === ""
+    && /^\s*search(?:\s|$)/iu.test(spl.slice(firstPipe + 1));
+  const start = leadingSearch ? firstPipe + 1 : 0;
+  const end = leadingSearch ? pipes[1] ?? spl.length : firstPipe;
+  const modifier = /(?:^|[\s(])(?:earliest\s*(?:>=|=)|latest\s*(?:<|=))/giu;
+  return Array.from(spl.slice(start, end).matchAll(modifier)).some(({ index }) => {
+    const offset = start + index;
+    return !quotes.some((quote) => quote.offset <= offset && offset < quote.endOffset);
+  });
+}
+
 // Backend diagnostics and completion replacements use UTF-8 byte offsets,
 // while JavaScript string slicing uses UTF-16 code-unit offsets. If a forged
 // or stale backend offset lands inside a code point, stop before that code

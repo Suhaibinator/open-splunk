@@ -13,6 +13,8 @@ otherwise.
 | `make dev-clickhouse` / `make dev-down` | Start or stop reusable development ClickHouse. |
 | `make run` | Build the embedded backend-mode UI/server and run the development server. |
 | `make proto` | Lint and regenerate all Go and TypeScript protobuf output. |
+| `make proto-go` | Lint the schemas and regenerate the checked-in Go protobuf output. |
+| `npm run proto:ts` | Generate the ignored TypeScript bindings with the locked npm tools. |
 | `make build` | Build the UI-backed server and native collector. |
 | `make build-loggen` | Build the separate test/benchmark log generator. |
 | `make docs-check` | Validate the owned Markdown set, links, anchors, and documentation naming rules. |
@@ -54,6 +56,7 @@ npx --no-install playwright install chromium
 | `build-oci.sh` | Local OCI build/identity/architecture verification. |
 | `publish-release.sh` | CI-only GHCR and GitHub Release publication. |
 | `run-go-race-shard.sh` | CI race-test sharding with explicit package coverage. |
+| `oci-runtime-config-digest.mjs` | Platform config digest for OCI reproducibility, independent of attestation indexes. |
 | `verify-elf-architecture.mjs` | Linux ELF target verification. |
 | `strict-json.mjs` | Duplicate-key-rejecting JSON support for build checks. |
 

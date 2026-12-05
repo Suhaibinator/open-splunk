@@ -2,6 +2,82 @@
   "format_version": 1,
   "cases": [
     {
+      "id": "join.left-keyed-subsearch",
+      "command": "join",
+      "source": {
+        "url": "https://help.splunk.com/en/splunk-enterprise/search/spl-search-reference/10.6/search-commands/join",
+        "release": "10.6",
+        "section": "Optional arguments",
+        "kind": "grammar-derived",
+        "fragment": "join type=left host [ search level=error | fields host, service ]",
+        "verified_on": "2026-11-21",
+        "reviewed_evidence": "Use either outer or left to specify a left outer join."
+      },
+      "query": "index=main | table host | join type=left host [ search level=error | fields host, service ]",
+      "expect": {
+        "support": "executable",
+        "commands": ["table", "join"],
+        "facets": {"fields": "host, service", "keys": "host", "type": "left"}
+      }
+    },
+    {
+      "id": "search.earliest-only-time-window",
+      "command": "search",
+      "source": {
+        "url": "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.6/time-format-variables-and-modifiers/time-modifiers",
+        "release": "10.6",
+        "section": "Search the events from the beginning of the current week",
+        "kind": "grammar-derived",
+        "fragment": "earliest=@w0",
+        "verified_on": "2026-12-03",
+        "reviewed_evidence": "The example uses earliest=@w0 by itself to search from the beginning of the current week."
+      },
+      "query": "index=main earliest=@w0 | search *",
+      "expect": {
+        "support": "executable",
+        "commands": ["search"],
+        "facets": {"filter": "*"}
+      }
+    },
+    {
+      "id": "search.paired-time-window",
+      "command": "search",
+      "source": {
+        "url": "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.6/time-format-variables-and-modifiers/time-modifiers",
+        "release": "10.6",
+        "section": "Search with an exact date as a boundary",
+        "kind": "grammar-derived",
+        "fragment": "earliest=\"11/15/2022:20:00:00\" latest=\"11/22/2022:20:00:00\"",
+        "verified_on": "2026-12-03",
+        "reviewed_evidence": "The example pairs earliest and latest using the %m/%d/%Y:%H:%M:%S format. The _time rules include the earliest boundary and exclude the latest boundary."
+      },
+      "query": "index=main earliest=\"11/15/2022:20:00:00\" latest=\"11/22/2022:20:00:00\" | search *",
+      "expect": {
+        "support": "executable",
+        "commands": ["search"],
+        "facets": {"filter": "*"}
+      }
+    },
+    {
+      "id": "search.disjoint-or-time-windows",
+      "command": "search",
+      "source": {
+        "url": "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.6/time-format-variables-and-modifiers/time-modifiers",
+        "release": "10.6",
+        "section": "Specify multiple time windows using a fixed date time format",
+        "kind": "grammar-derived",
+        "fragment": "(earliest=\"9/23/2022:17:00:00\" latest=\"9/23/2022:18:00:00\") OR (earliest=\"9/23/2022:19:00:00\" latest=\"9/23/2022:20:00:00\")",
+        "verified_on": "2026-12-03",
+        "reviewed_evidence": "The example uses OR to find events from either 5–6 PM or 7–8 PM on the same date."
+      },
+      "query": "index=main ((earliest=\"9/23/2022:17:00:00\" latest=\"9/23/2022:18:00:00\") OR (earliest=\"9/23/2022:19:00:00\" latest=\"9/23/2022:20:00:00\")) | search *",
+      "expect": {
+        "support": "executable",
+        "commands": ["search"],
+        "facets": {"filter": "*"}
+      }
+    },
+    {
       "id": "search.base-membership",
       "command": "search",
       "source": {

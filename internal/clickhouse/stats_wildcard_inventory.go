@@ -532,11 +532,13 @@ func statsWildcardMatchesAny(patterns []plan.StatsWildcardPattern, name string) 
 
 func statsWildcardInventoryPatterns(
 	patterns []plan.StatsWildcardPattern,
-) ([]uint8, []string) {
-	ordinals := make([]uint8, len(patterns))
+) ([]uint64, []string) {
+	// The driver binds []uint8 as a byte string, so use a wider numeric slice
+	// and let the SQL cast preserve the bounded UInt8 ordinal contract.
+	ordinals := make([]uint64, len(patterns))
 	regularExpressions := make([]string, len(patterns))
 	for index, pattern := range patterns {
-		ordinals[index] = pattern.Ordinal
+		ordinals[index] = uint64(pattern.Ordinal)
 		parts := strings.Split(pattern.Pattern, "*")
 		for partIndex := range parts {
 			parts[partIndex] = regexp.QuoteMeta(parts[partIndex])
@@ -560,7 +562,7 @@ const (
 func writeStatsWildcardPatternCTE(
 	sql *strings.Builder,
 	args []any,
-	ordinals []uint8,
+	ordinals []uint64,
 	regularExpressions []string,
 ) []any {
 	q := quoteIdentifier
@@ -654,7 +656,7 @@ func finalizeMaterializedStatsWildcardInventory(
 	ownerRange spl.Range,
 	policy eventAnalysisFinalizationPolicy,
 	knownNames, shadows, blockedPrefixes, reservedRoots []string,
-	ordinals []uint8,
+	ordinals []uint64,
 	regularExpressions []string,
 	allowDynamic bool,
 ) (CompiledQuery, error) {
@@ -783,7 +785,7 @@ func finalizePrerequisiteStatsWildcardInventory(
 	ownerRange spl.Range,
 	policy eventAnalysisFinalizationPolicy,
 	knownNames, shadows, blockedPrefixes, reservedRoots []string,
-	ordinals []uint8,
+	ordinals []uint64,
 	regularExpressions []string,
 	allowDynamic bool,
 	sidecars []fieldSuggestionSidecar,
@@ -876,34 +878,5 @@ func finalizePrerequisiteStatsWildcardInventory(
 }
 
 func writePrerequisiteStatsWildcardObservations(sql *strings.Builder) {
-	q := quoteIdentifier
-	fields := []string{
-		fieldSuggestionObservedKind,
-		fieldSuggestionObservedName,
-		fieldSuggestionObservedInvalid,
-	}
-	sql.WriteString(q(fieldSuggestionObservationsCTE))
-	sql.WriteString(" AS (SELECT ")
-	for index, name := range fields {
-		if index > 0 {
-			sql.WriteString(", ")
-		}
-		sql.WriteString("tupleElement(")
-		sql.WriteString(q(fieldSuggestionObservation))
-		sql.WriteString(", ")
-		sql.WriteString(strconv.Itoa(index + 1))
-		sql.WriteString(") AS ")
-		sql.WriteString(q(name))
-	}
-	sql.WriteString(" FROM ")
-	sql.WriteString(q(fieldSuggestionRowsCTE))
-	sql.WriteString(" ARRAY JOIN arrayConcat([tuple(toUInt8(0), CAST('' AS String), ")
-	sql.WriteString(q(fieldSuggestionRowInvalid))
-	sql.WriteString(")], arrayMap(field_metadata -> tuple(toUInt8(1), tupleElement(field_metadata, 1), toUInt8(0)), arrayFilter(field_metadata -> ")
-	sql.WriteString(q(fieldSuggestionRowInvalid))
-	sql.WriteString(" = 0 AND NOT has(CAST(? AS Array(String)), tupleElement(field_metadata, 1)) AND NOT arrayExists(prefix -> tupleElement(field_metadata, 1) = prefix OR startsWith(tupleElement(field_metadata, 1), concat(prefix, '.')), CAST(? AS Array(String))) AND CAST(? AS Bool) AND arrayExists(wildcard_re -> match(tupleElement(field_metadata, 1), wildcard_re), CAST(? AS Array(String))), ")
-	sql.WriteString(q(fieldSuggestionDynamicMetadata))
-	sql.WriteString("))) AS ")
-	sql.WriteString(q(fieldSuggestionObservation))
-	sql.WriteString(" UNION ALL SELECT toUInt8(0), CAST('' AS String), toUInt8(0))")
+	writePrerequisiteFieldMetadataObservations(sql, "NOT has(CAST(? AS Array(String)), tupleElement(field_metadata, 1)) AND NOT arrayExists(prefix -> tupleElement(field_metadata, 1) = prefix OR startsWith(tupleElement(field_metadata, 1), concat(prefix, '.')), CAST(? AS Array(String))) AND CAST(? AS Bool) AND arrayExists(wildcard_re -> match(tupleElement(field_metadata, 1), wildcard_re), CAST(? AS Array(String)))")
 }

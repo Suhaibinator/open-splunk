@@ -70,7 +70,7 @@ function renderEventsFooter(overrides: {
       timelineDisplay="Columns"
       timelinePoints={[]}
       timelineSelection={null}
-      timelineSelectionZoomable={false}
+      timelineZoomUnavailableReason={null}
       wrapEvents={false}
       applyPivot={() => undefined}
       copyText={() => undefined}

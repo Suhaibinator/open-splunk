@@ -239,6 +239,9 @@ func knowledgeExecutionAuthorityDigest(
 	writeKnowledgeSealStrings(digest, snapshot.EffectiveIndexes)
 	if !writeKnowledgeSealTime(digest, snapshot.Earliest) ||
 		!writeKnowledgeSealTime(digest, snapshot.Latest) ||
+		!writeKnowledgeSealTime(digest, snapshot.PickerEarliest) ||
+		!writeKnowledgeSealTime(digest, snapshot.PickerLatest) ||
+		!writeKnowledgeSealTime(digest, snapshot.TimeWindowAnchor) ||
 		!writeKnowledgeSealTime(digest, snapshot.SearchStart) {
 		return [sha256.Size]byte{}, false
 	}
