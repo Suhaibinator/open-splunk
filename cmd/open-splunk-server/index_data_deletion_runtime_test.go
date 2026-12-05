@@ -343,6 +343,14 @@ func TestIndexDataDeletionRuntimeCloseTimeoutLeavesStoreOpen(
 		t.Fatalf("Store.Close calls = %d after timeout, want 0", got)
 	}
 
+	// Close can return to the canceled caller before the shutdown goroutine
+	// has attempted the join. Keep the worker blocked until that attempt ends.
+	select {
+	case <-runtime.closeDone:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("shutdown did not finish the canceled worker join")
+	}
 	close(release)
 	if closeErr := runtime.Close(context.Background()); !errors.Is(closeErr, context.Canceled) {
 		t.Fatalf("second Close() error = %v, want persisted cancellation", closeErr)
