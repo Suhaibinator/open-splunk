@@ -368,6 +368,37 @@ func boundedExecutorSettings(
 	return settings
 }
 
+// deadlineBoundedSettings returns settings whose server-side
+// max_execution_time does not outlast the caller's context deadline.
+// clickhouse-go v2.52 stopped deriving max_execution_time from the context
+// deadline, so without this bound a query whose caller has a short deadline
+// would run under the full configured server limit. The bound keeps one
+// second of slack above the remaining time so the caller's deadline, not the
+// server's TIMEOUT_EXCEEDED, normally ends the query. A deadline never raises
+// the configured limit, and settings without a positive limit are returned
+// unchanged.
+func deadlineBoundedSettings(
+	ctx context.Context,
+	settings clickhousedriver.Settings,
+) clickhousedriver.Settings {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return settings
+	}
+	configured, ok := settings["max_execution_time"].(uint64)
+	if !ok || configured == 0 {
+		return settings
+	}
+	remaining := max(time.Until(deadline), 0)
+	seconds := uint64(math.Ceil(remaining.Seconds())) + 1
+	if seconds >= configured {
+		return settings
+	}
+	bounded := maps.Clone(settings)
+	bounded["max_execution_time"] = seconds
+	return bounded
+}
+
 func validatedQuerySettings(config Config) (*validatedExecutorSettings, error) {
 	settings, err := querySettings(config)
 	if err != nil {
@@ -667,7 +698,7 @@ func (executor *Executor) executeSingleWithAdmission(ctx context.Context, query 
 	}
 	queryOptions := []clickhousedriver.QueryOption{
 		clickhousedriver.WithQueryID(queryID),
-		clickhousedriver.WithSettings(executionSettings),
+		clickhousedriver.WithSettings(deadlineBoundedSettings(executionContext, executionSettings)),
 	}
 	if progressOption != nil {
 		queryOptions = append(queryOptions, progressOption)
