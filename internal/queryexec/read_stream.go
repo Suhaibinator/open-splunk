@@ -34,7 +34,7 @@ func (executor *Executor) issueRead(
 	}
 	queryOptions := []clickhousedriver.QueryOption{
 		clickhousedriver.WithQueryID(queryID),
-		clickhousedriver.WithSettings(settings),
+		clickhousedriver.WithSettings(deadlineBoundedSettings(ctx, settings)),
 	}
 	queryOptions = appendExternalTableOption(queryOptions, externalTables)
 	rows, err := executor.connection.Query(clickhousedriver.Context(ctx, queryOptions...), sql, args...)
