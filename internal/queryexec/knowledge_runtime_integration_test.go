@@ -39,12 +39,18 @@ const (
 	// matrix exercises the production catalog tier rather than clipping it with
 	// a stricter fixture-only base setting.
 	knowledgeRuntimeMaxMemoryBytes = uint64(512 << 20)
-	// Keep the suite below the dedicated 4m30s process deadline, leaving thirty
-	// seconds for the independent cleanup context and Go test shutdown. Each
-	// expensive subtest also receives its own wall-clock bound so one slow query
-	// cannot silently consume the complete suite budget before later coverage.
-	knowledgeRuntimeOverallTimeout = 4 * time.Minute
-	knowledgeRuntimeSubtestTimeout = time.Minute
+	// These deadlines catch hangs; they do not assert performance. A healthy
+	// hosted runner finishes the suite in about three minutes with the slowest
+	// subtest (timechart) near 25s. A degraded runner has been observed 40%
+	// slower: about 4m20s overall and 34s for timechart. The overall bound keeps
+	// more than twice, and the subtest bound more than three times, that slowest
+	// observed run so runner variance cannot fail the matrix. Keep the suite
+	// below the dedicated 10m30s process deadline, leaving thirty seconds for
+	// the independent cleanup context and Go test shutdown. Each expensive
+	// subtest also receives its own wall-clock bound so one hung query cannot
+	// silently consume the complete suite budget before later coverage.
+	knowledgeRuntimeOverallTimeout = 10 * time.Minute
+	knowledgeRuntimeSubtestTimeout = 2 * time.Minute
 	// system.query_log physical-read counters can decrease when ClickHouse
 	// merges freshly inserted fixture parts or improves pruning. These ceilings
 	// retain the source-fanout regression check without requiring one physical
@@ -144,7 +150,7 @@ func TestKnowledgeRuntimeIntegrationProgramsAreCanonical(t *testing.T) {
 //
 //	OPEN_SPLUNK_CLICKHOUSE_INTEGRATION=1 go test -v ./internal/queryexec \
 //	  -run '^TestKnowledgeCompilerAndExecutorMatrixAgainstClickHouse$' \
-//	  -count=1 -timeout=4m30s
+//	  -count=1 -timeout=10m30s
 func TestKnowledgeCompilerAndExecutorMatrixAgainstClickHouse(t *testing.T) {
 	phaseStarted := time.Now()
 	logPhase := func(name string) {

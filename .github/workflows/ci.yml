@@ -524,7 +524,7 @@ jobs:
   knowledge-runtime-clickhouse:
     name: Knowledge runtime ClickHouse matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -546,11 +546,11 @@ jobs:
           go test ./internal/queryexec
           -run '^TestKnowledgeCompilerAndExecutorMatrixAgainstClickHouse$'
           -count=1
-          -timeout=4m30s
+          -timeout=10m30s
           -p=1
           -v
 
-      # Runs as its own step so the matrix above keeps its dedicated 4m30s
+      # Runs as its own step so the matrix above keeps its dedicated 10m30s
       # process deadline. This proves the sealed stats wc-field discovery
       # budget still admits a knowledge-bearing prefix on the pinned server;
       # that budget is a planning budget and its floor moves with the release.
