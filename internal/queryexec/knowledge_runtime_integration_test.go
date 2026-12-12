@@ -345,9 +345,12 @@ func TestKnowledgeCompilerAndExecutorMatrixAgainstClickHouse(t *testing.T) {
 	)
 	logPhase("overflow fixture insert")
 
+	// The matrix SQL is large, and its first native response takes 10-25s on
+	// hosted runners even for this tiny fixture. The subtest deadline is the
+	// intended bound, so the per-query server limit follows it.
 	executor, err := New(connection, Config{
 		ReadAdmission:    indexread.UnfencedAdmission{},
-		MaxExecutionTime: 5 * time.Second,
+		MaxExecutionTime: knowledgeRuntimeSubtestTimeout,
 		MaxMemoryBytes:   knowledgeRuntimeMaxMemoryBytes,
 		MaxRowsToRead:    10_000,
 		MaxBytesToRead:   64 << 20,

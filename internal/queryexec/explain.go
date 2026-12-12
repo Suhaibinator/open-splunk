@@ -29,9 +29,9 @@ const (
 	// Descriptions remain disabled because they add rendered expressions and
 	// lookup-join internals that are neither parsed nor published.
 	// The compiler SQL is sealed inside this fixed outer SELECT so its
-	// server-side timeout clause takes precedence over clickhouse-go's
-	// deadline-derived protocol setting. Callers cannot select an EXPLAIN
-	// mode, alias, or setting.
+	// server-side timeout clause takes precedence over any looser protocol
+	// max_execution_time. Callers cannot select an EXPLAIN mode, alias, or
+	// setting.
 	explainQueryPrefix = "EXPLAIN PLAN json = 1, description = 0, indexes = 1, " +
 		"actions = 0, header = 1 SELECT * FROM ("
 	explainQuerySettingsPrefix = ") AS __os_explain_input SETTINGS max_execution_time = "
@@ -298,12 +298,13 @@ func (explainer *Explainer) Explain(
 	}
 
 	// Preserve the real deadline so clickhouse-go can install native socket
-	// deadlines. The pinned driver also derives a looser max_execution_time
-	// protocol setting from this deadline; the fixed SQL SETTINGS clause above
-	// has server-side precedence and pins the effective value back to our cap.
+	// deadlines. The protocol max_execution_time is bounded by the same
+	// deadline, and the fixed SQL SETTINGS clause above has server-side
+	// precedence over any looser protocol value, pinning the effective limit
+	// to our cap.
 	queryOptions := []clickhousedriver.QueryOption{
 		clickhousedriver.WithQueryID(queryID),
-		clickhousedriver.WithSettings(explainer.settings),
+		clickhousedriver.WithSettings(deadlineBoundedSettings(explainContext, explainer.settings)),
 	}
 	queryOptions = appendExternalTableOption(queryOptions, externalTables)
 	queryContext := clickhousedriver.Context(explainContext, queryOptions...)

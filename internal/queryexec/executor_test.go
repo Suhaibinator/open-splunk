@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"math/big"
 	"net"
@@ -2284,4 +2285,47 @@ func (sink *fakeSink) AddRow(values []searchjobs.Value) error {
 	sink.events = append(sink.events, "row")
 	sink.rows = append(sink.rows, slices.Clone(values))
 	return nil
+}
+
+func TestDeadlineBoundedSettingsNeverOutlastsTheCallerDeadline(t *testing.T) {
+	configured := func(seconds uint64) clickhousedriver.Settings {
+		return clickhousedriver.Settings{"max_execution_time": seconds, "max_threads": uint64(4)}
+	}
+	withTimeout := func(timeout time.Duration) context.Context {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	for _, test := range []struct {
+		name     string
+		ctx      context.Context
+		settings clickhousedriver.Settings
+		want     any
+	}{
+		{name: "no deadline keeps the configured limit", ctx: context.Background(), settings: configured(120), want: uint64(120)},
+		{name: "short deadline lowers the limit with one second of slack", ctx: withTimeout(15 * time.Second), settings: configured(120), want: uint64(16)},
+		{name: "fractional deadline rounds up", ctx: withTimeout(1500 * time.Millisecond), settings: configured(120), want: uint64(3)},
+		{name: "long deadline never raises the limit", ctx: withTimeout(10 * time.Minute), settings: configured(5), want: uint64(5)},
+		{name: "deadline equal to the limit keeps it", ctx: withTimeout(4 * time.Second), settings: configured(5), want: uint64(5)},
+		{name: "expired deadline keeps a one-second floor", ctx: expired, settings: configured(120), want: uint64(1)},
+		{name: "zero limit is left unchanged", ctx: withTimeout(time.Second), settings: configured(0), want: uint64(0)},
+		{name: "missing limit is not added", ctx: withTimeout(time.Second), settings: clickhousedriver.Settings{"max_threads": uint64(4)}, want: nil},
+		{name: "non-uint64 limit is left unchanged", ctx: withTimeout(time.Second), settings: clickhousedriver.Settings{"max_execution_time": 120}, want: 120},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			original := maps.Clone(test.settings)
+			got := deadlineBoundedSettings(test.ctx, test.settings)
+			if got["max_execution_time"] != test.want {
+				t.Fatalf("max_execution_time = %#v, want %#v", got["max_execution_time"], test.want)
+			}
+			if got["max_threads"] != test.settings["max_threads"] {
+				t.Fatalf("max_threads = %#v, want unchanged %#v", got["max_threads"], test.settings["max_threads"])
+			}
+			if !maps.Equal(test.settings, original) {
+				t.Fatalf("input settings mutated: %#v, want %#v", test.settings, original)
+			}
+		})
+	}
 }
