@@ -289,7 +289,7 @@ Reproduce the current fixture and its separate first-response diagnostics with:
 ```sh
 OPEN_SPLUNK_CLICKHOUSE_INTEGRATION=1 go test ./internal/queryexec \
   -run '^TestKnowledgeCompilerAndExecutorMatrixAgainstClickHouse$/^timechart$' \
-  -count=1 -timeout=4m30s -v
+  -count=1 -timeout=10m30s -v
 ```
 
 For a paired baseline, use the same test source and restore only `compiler.go`
