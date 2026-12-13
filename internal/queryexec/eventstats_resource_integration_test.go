@@ -320,10 +320,11 @@ func queryIntegrationTestEventStatsProductionEnvelope(
 				envelope.maximumMemory,
 			)
 		}
-		// clickhouse-go derives the protocol setting from the remaining context
-		// deadline and adds five seconds. The client deadline is still the outer
-		// bound above; this range proves the server received a finite companion
-		// timeout rather than an unlimited/default setting.
+		// The executor bounds the protocol setting by the remaining context
+		// deadline plus one second of slack and never raises the configured
+		// limit. The client deadline is still the outer bound above; this range
+		// proves the server received a finite companion timeout tied to that
+		// deadline rather than an unlimited/default or wider configured limit.
 		minimumExecutionSetting := uint64(envelope.maximumDuration / time.Second)
 		if executionSetting < minimumExecutionSetting ||
 			executionSetting > minimumExecutionSetting+5 {

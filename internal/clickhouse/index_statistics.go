@@ -37,10 +37,10 @@ const (
 	indexStatisticsBatchMaxQueryBytes  = uint64(64 << 10)
 	indexStatisticsMaxThreads          = uint64(4)
 
-	// clickhouse-go replaces max_execution_time with roughly the context
-	// deadline plus five seconds. Keeping the entire two-query operation below
-	// ten seconds prevents a long-lived caller context from widening the
-	// configured fifteen-second server limit.
+	// The configured fifteen-second max_execution_time is the server limit
+	// for each query; clickhouse-go v2.52 no longer replaces it with a value
+	// derived from the context deadline. This operation timeout separately
+	// bounds how long the caller waits for the entire two-query operation.
 	indexStatisticsOperationTimeout = 10 * time.Second
 )
 

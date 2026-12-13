@@ -574,16 +574,17 @@ func TestExecutorAndManagerAgainstClickHouse(t *testing.T) {
 		}
 	})
 	t.Run("bounded EXPLAIN accepts compiler SQL and ordered parameters", func(t *testing.T) {
-		// clickhouse-go v2.46 overwrites a protocol max_execution_time from a
-		// visible deadline by adding five seconds. Prove on the pinned server
-		// that our fixed outer SQL clause wins over that looser value, including
-		// inside the wrapped subquery that EXPLAIN plans.
+		// A protocol max_execution_time looser than the EXPLAIN cap can reach
+		// the server, for example from a long caller deadline. Prove on the
+		// pinned server that our fixed outer SQL clause wins over that looser
+		// value, including inside the wrapped subquery that EXPLAIN plans.
+		looseProtocolTimeout := 3 * uint64(maximumExplainExecutionTime/time.Second)
 		probeContext, probeCancel := context.WithTimeout(ctx, 30*time.Second)
 		defer probeCancel()
 		probeContext = clickhousedriver.Context(
 			probeContext,
 			clickhousedriver.WithSettings(clickhousedriver.Settings{
-				"max_execution_time": uint64(1),
+				"max_execution_time": looseProtocolTimeout,
 			}),
 		)
 		var protocolTimeout uint64
@@ -591,13 +592,13 @@ func TestExecutorAndManagerAgainstClickHouse(t *testing.T) {
 			probeContext,
 			"SELECT toUInt64(getSetting('max_execution_time'))",
 		).Scan(&protocolTimeout); err != nil {
-			t.Fatalf("read deadline-derived protocol timeout: %v", err)
+			t.Fatalf("read protocol timeout: %v", err)
 		}
-		if protocolTimeout <=
-			uint64(maximumExplainExecutionTime/time.Second) {
+		if protocolTimeout != looseProtocolTimeout {
 			t.Fatalf(
-				"deadline-derived protocol timeout = %d, want above EXPLAIN cap",
+				"protocol timeout = %d, want the explicit %d above the EXPLAIN cap",
 				protocolTimeout,
+				looseProtocolTimeout,
 			)
 		}
 		var clauseTimeout uint64
