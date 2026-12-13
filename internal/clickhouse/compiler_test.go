@@ -5132,18 +5132,36 @@ func TestCompileWideOperatorsDeclareMaterializedCTEs(t *testing.T) {
 func TestCompileChartOrdersRowsLikeAutomaticSort(t *testing.T) {
 	t.Parallel()
 
+	// Text-valued row axes must use exactly the key `sort 0 +<row>` uses, so
+	// the published row order equals stats BY <row> | sort 0 +<row>.
+	autoSortKey := func(valueSQL string) string {
+		t.Helper()
+		key, err := sortFieldValueSQL(fieldState{valueSQL: valueSQL, kind: fieldKindString}, plan.SortValueModeAuto)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
 	lexical := compileSPL(t, `index=gradethis | chart count OVER path BY level`)
 	for _, required := range []string{
-		`row_number() OVER (ORDER BY arrayElement(arrayMap((__os_sort_exact_text, __os_sort_lexical_text, __os_sort_exact_null)`,
+		`row_number() OVER (ORDER BY tuple(` + autoSortKey(`"__os_ch_group_row"`) + `, "__os_ch_group_row") ASC)`,
 		`if(length(toString("__os_ch_group_row")) <= ` +
 			strconv.Itoa(MaximumExactNumericOrderingInputTextBytes),
-		`ifNull(__os_sort_lexical_text, CAST('' AS String))`,
 		`tupleElement(__os_sort_exact_key, 1) != 0`,
 		`__os_exact_order_text`,
+		`__os_sort_leading_text`,
 	} {
 		if !strings.Contains(lexical.SQL, required) {
-			t.Fatalf("runtime-typed row axis lost exact numeric ordering %q:\n%s", required, lexical.SQL)
+			t.Fatalf("runtime-typed row axis lost automatic sort ordering %q:\n%s", required, lexical.SQL)
 		}
+	}
+	raw := compileSPL(t, `index=gradethis | chart count OVER _raw BY level`)
+	rawRow := `tupleElement("__os_ch_group_row", 1)`
+	if !strings.Contains(raw.SQL, `row_number() OVER (ORDER BY tuple(`+autoSortKey(rawRow)+`, "__os_ch_group_row") ASC)`) {
+		t.Fatalf("_raw row axis does not use automatic sort ordering over its text:\n%s", raw.SQL)
+	}
+	if got, want := strings.Count(raw.SQL, "?"), len(raw.Args); got != want {
+		t.Fatalf("_raw chart placeholder count = %d, args = %d: %#v", got, want, raw.Args)
 	}
 	if got, want := strings.Count(lexical.SQL, "?"), len(lexical.Args); got != want {
 		t.Fatalf("runtime-typed chart placeholder count = %d, args = %d: %#v", got, want, lexical.Args)
