@@ -113,6 +113,6 @@ export function parseStrictJSON(text, label = "JSON") {
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new SyntaxError(`${label}: ${error.message}`);
+    throw new SyntaxError(`${label}: ${error.message}`, { cause: error });
   }
 }
