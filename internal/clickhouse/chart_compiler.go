@@ -1811,6 +1811,34 @@ func chartRowColumnType(_ string, field fieldState) (databaseType string, kind C
 	return "", ChartRowKindInvalid, fmt.Errorf("compile ClickHouse chart: row field has an unsupported fixed type %d/%q", field.kind, field.numberType)
 }
 
+// chartRowSortSQL orders the row axis exactly as `sort 0 +<row>` orders the
+// group column that stats BY publishes for the same field, so
+// `chart ... OVER x` and `stats ... BY x | sort 0 +x` agree. Text-valued rows
+// (fixed strings, runtime-typed values converged on their lexical text, and
+// _raw) use sort's automatic key, which also orders leading-number strings by
+// their numeric prefix. The row itself is the final tiebreak so distinct rows
+// with equal keys still receive a deterministic ordinal. Fixed numeric,
+// boolean, and time rows keep their native order unless the field requests
+// numeric-aware ordering.
+func chartRowSortSQL(row string, kind ChartRowKind, rowDynamic bool, numericSort bool) (string, error) {
+	text := row
+	switch {
+	case kind == ChartRowKindMixed:
+		// Mixed rows are (text, semantic-bytes) tuples; sort orders the text.
+		text = "tupleElement(" + row + ", 1)"
+	case kind == ChartRowKindString || rowDynamic:
+	case numericSort:
+		return dynamicSortValue(row, false), nil
+	default:
+		return row, nil
+	}
+	key, err := sortFieldValueSQL(fieldState{valueSQL: text, kind: fieldKindString}, plan.SortValueModeAuto)
+	if err != nil {
+		return "", fmt.Errorf("compile ClickHouse chart row order: %w", err)
+	}
+	return "tuple(" + key + ", " + row + ")", nil
+}
+
 // chartValidationRowSQL produces one non-null value of the compiler-validated
 // row transport type. It is used only by the private invalid-result sentinel:
 // when the row axis is empty, a bad split label still has to cross the storage
@@ -2165,11 +2193,9 @@ func compileCountChart(
 	if rowKind == ChartRowKindMixed {
 		rowKeySQL = "tuple(" + rowKeySQL + ", " + rowSemanticBytes + ")"
 	}
-	rowSortSQL := row
-	if rowDynamic || rowField.numericSort {
-		// Automatic numeric-aware ordering: the exact order sort 0 +<field>
-		// produces on the published column.
-		rowSortSQL = dynamicSortValue(row, false)
+	rowSortSQL, err := chartRowSortSQL(row, rowKind, rowDynamic, rowField.numericSort)
+	if err != nil {
+		return CompiledQuery{}, err
 	}
 
 	var sql strings.Builder
@@ -3029,9 +3055,9 @@ func compileCountChart(
 		sql.WriteString(groupRow)
 		sql.WriteString("), ")
 
-		bareRowSortSQL := groupRow
-		if rowDynamic || rowField.numericSort {
-			bareRowSortSQL = dynamicSortValue(groupRow, false)
+		bareRowSortSQL, err := chartRowSortSQL(groupRow, rowKind, rowDynamic, rowField.numericSort)
+		if err != nil {
+			return CompiledQuery{}, err
 		}
 		sql.WriteString(rowDomain)
 		sql.WriteString(" AS (SELECT *, toUInt8(")
@@ -3383,9 +3409,9 @@ func compileNumericChart(
 	if rowKind == ChartRowKindMixed {
 		rowKeySQL = "tuple(" + rowKeySQL + ", " + rowSemanticBytes + ")"
 	}
-	rowSortSQL := row
-	if rowDynamic || rowField.numericSort {
-		rowSortSQL = dynamicSortValue(row, false)
+	rowSortSQL, err := chartRowSortSQL(row, rowKind, rowDynamic, rowField.numericSort)
+	if err != nil {
+		return CompiledQuery{}, err
 	}
 
 	var scoreSQL string

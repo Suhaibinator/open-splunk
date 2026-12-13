@@ -15,10 +15,10 @@ import (
 // empty alternatives express optional sign, decimal fraction, and exponent.
 const splAutoLeadingNumericPattern = `^(([+]|-|)(([0-9]+([.][0-9]*|))|([.][0-9]+))([eE]([+]|-|)[0-9]+|))`
 
-// dynamicSortValue is retained for chart/timechart row-domain ordering. Those
-// callers have already excluded missing rows and currently promise only the
-// legacy numeric-or-lexical behavior. Pipeline sort uses sortFieldValueSQL so
-// it can additionally honor explicit modes, IPs, leading numbers, and MVs.
+// dynamicSortValue is retained for chart rows over fixed non-text fields that
+// request numeric-aware ordering. That caller has already excluded missing
+// rows. Text-valued chart rows and pipeline sort use sortFieldValueSQL so they
+// additionally honor explicit modes, IPs, leading numbers, and MVs.
 func dynamicSortValue(valueSQL string, dynamicValue bool) string {
 	scalar := compiledScalar{valueSQL: valueSQL, kind: fieldKindString}
 	if dynamicValue {

@@ -379,12 +379,14 @@ func TestChartPivotHostileDataAgainstClickHouse(t *testing.T) {
 		for _, row := range got {
 			order = append(order, row.row)
 		}
-		// Numeric-aware ascending order over the lexical scalar text: finite
-		// numbers first, then remaining scalars in UTF-8 order. The tagged
-		// envelopes contribute their decoded lexical value, not their map.
+		// sort's automatic ascending order over the lexical scalar text: finite
+		// numbers first, then leading-number strings by their numeric prefix
+		// (90:0 as 90 before 2026-07-21T03:00:00Z as 2026), then remaining
+		// scalars in UTF-8 order. The tagged envelopes contribute their decoded
+		// lexical value, not their map.
 		want := []string{
 			"-5", "2.5", "7", "12.5",
-			"2026-07-21T03:00:00Z", "90:0", "AQI", "s", "true",
+			"90:0", "2026-07-21T03:00:00Z", "AQI", "s", "true",
 		}
 		if !reflect.DeepEqual(order, want) {
 			t.Fatalf("dynamic row values = %v, want %v", order, want)
